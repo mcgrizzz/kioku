@@ -131,7 +131,7 @@ jobs:
 
       - name: Tools
         run: |
-          brew install protobuf swig ninja pkgconf
+          brew install protobuf swig ninja pkgconf ccache
           rustup --version
 
       - uses: actions/download-artifact@v4
@@ -189,6 +189,39 @@ jobs:
           restore-keys: |
             ios-anki-${{ hashFiles('shared/versions.env') }}-
             ios-anki-
+
+      # Xcode compiles ~900 PyQt6 binding files (sip-build output, the same
+      # every time) on each build: 13 minutes. ccache keeps their objects.
+      # Xcode takes the compiler from the CC build setting, here through an
+      # xcconfig file all of the job's xcodebuild runs read.
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ios-ccache-${{ github.run_id }}
+          restore-keys: ios-ccache-
+
+      - name: Xcode with ccache
+        run: |
+          bin=$RUNNER_TEMP/ccache-bin
+          mkdir -p "$bin"
+          ccache=$(command -v ccache)
+          for tool in clang clang++; do
+              printf '#!/bin/bash\nexec %s %s "$@"\n' "$ccache" "$(xcrun -f $tool)" > "$bin/$tool"
+              chmod +x "$bin/$tool"
+          done
+          printf '%s\n' "CC = $bin/clang" "CXX = $bin/clang++" \
+              "LD = $(xcrun -f clang)" "LDPLUSPLUS = $(xcrun -f clang++)" \
+              "COMPILER_INDEX_STORE_ENABLE = NO" > "$bin/ccache.xcconfig"
+          {
+              echo "XCODE_XCCONFIG_FILE=$bin/ccache.xcconfig"
+              echo "CCACHE_DIR=$HOME/.ccache"
+              echo "CCACHE_MAXSIZE=3G"
+              # generated sources and headers are new files on every run
+              echo "CCACHE_SLOPPINESS=include_file_mtime,include_file_ctime,time_macros,pch_defines,modules,clang_index_store,system_headers"
+          } >> "$GITHUB_ENV"
+          cat "$bin/clang" "$bin/ccache.xcconfig"
+          ccache -z
 
       - name: Version
         env:
@@ -257,6 +290,7 @@ jobs:
           # files compiled per target (xcodebuild prints no times)
           grep -oE "^Compile[A-Za-z]* .*\(in target '[^']+'" build/xcode-dev.log \
               | sed -E "s/.*in target '([^']+)'/\1/" | sort | uniq -c | sort -rn | head -20
+          ccache -s
 
       - name: Build logs
         if: failure()
