@@ -131,7 +131,7 @@ jobs:
 
       - name: Tools
         run: |
-          brew install protobuf swig ninja pkgconf ccache
+          brew install protobuf swig ninja pkgconf
           rustup --version
 
       - uses: actions/download-artifact@v4
@@ -189,45 +189,6 @@ jobs:
           restore-keys: |
             ios-anki-${{ hashFiles('shared/versions.env') }}-
             ios-anki-
-
-      # Xcode compiles ~900 PyQt6 binding files (sip-build output, the same
-      # every time) on each build: 13 minutes. ccache keeps their objects.
-      # Xcode takes the compiler from the CC build setting (C++ included),
-      # given in an xcconfig file. Only the app's own build gets it, through
-      # an xcodebuild wrapper: set for every xcodebuild run, it changed what
-      # CMake found while configuring, and Qt's AutoMoc then failed
-      # ("conflicting deployment targets").
-      - name: Compiler cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.ccache
-          key: ios-ccache-${{ github.run_id }}
-          restore-keys: ios-ccache-
-
-      - name: Xcode with ccache
-        run: |
-          bin=$RUNNER_TEMP/ccache-bin
-          mkdir -p "$bin"
-          printf '#!/bin/bash\nexec %s %s "$@"\n' "$(command -v ccache)" "$(xcrun -f clang)" > "$bin/clang"
-          printf '%s\n' "CC = $bin/clang" "COMPILER_INDEX_STORE_ENABLE = NO" > "$bin/ccache.xcconfig"
-          real=$(command -v xcodebuild)
-          cat > "$bin/xcodebuild" <<EOF
-          #!/bin/bash
-          for arg in "\$@"; do
-              [ "\$arg" = Kioku.xcodeproj ] && export XCODE_XCCONFIG_FILE=$bin/ccache.xcconfig
-          done
-          exec $real "\$@"
-          EOF
-          chmod +x "$bin/clang" "$bin/xcodebuild"
-          echo "$bin" >> "$GITHUB_PATH"
-          {
-              echo "CCACHE_DIR=$HOME/.ccache"
-              echo "CCACHE_MAXSIZE=3G"
-              # generated sources and headers are new files on every run
-              echo "CCACHE_SLOPPINESS=include_file_mtime,include_file_ctime,time_macros,pch_defines,modules,clang_index_store,system_headers"
-          } >> "$GITHUB_ENV"
-          cat "$bin/clang" "$bin/ccache.xcconfig" "$bin/xcodebuild"
-          ccache -z
 
       # pyo3's config files (build_rust.sh) are written on every run, and
       # their new file time made cargo rebuild pyo3, rsbridge and its fat LTO.
@@ -305,7 +266,6 @@ jobs:
           # files compiled per target (xcodebuild prints no times)
           grep -oE "^Compile[A-Za-z]* .*\(in target '[^']+'" build/xcode-dev.log \
               | sed -E "s/.*in target '([^']+)'/\1/" | sort | uniq -c | sort -rn | head -20
-          ccache -s
 
       - name: Build logs
         if: failure()
