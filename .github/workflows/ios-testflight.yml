@@ -151,7 +151,11 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           source ../shared/versions.env
-          echo "KIOKU_VERSION=${INPUT_VERSION:-$ANKI_PY_VERSION}" >> "$GITHUB_ENV"
+          # CFBundleShortVersionString takes digits and dots only: a beta
+          # base such as 26.11b1 becomes 26.11
+          version=${INPUT_VERSION:-$ANKI_PY_VERSION}
+          version=$(echo "$version" | sed -E 's/(a|b|rc|\.dev)[0-9]*$//')
+          echo "KIOKU_VERSION=$version" >> "$GITHUB_ENV"
           # CFBundleVersion: must grow with every upload of a version
           echo "KIOKU_BUILD=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
           echo "ANKI_WHEELS=$RUNNER_TEMP/anki-wheels" >> "$GITHUB_ENV"

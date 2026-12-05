@@ -52,11 +52,11 @@ index 000000000..7399db0cb
 +    Ok(())
 +}
 diff --git a/pylib/rsbridge/lib.rs b/pylib/rsbridge/lib.rs
-index 654bff924..034ff534e 100644
+index 7af401094..befb219df 100644
 --- a/pylib/rsbridge/lib.rs
 +++ b/pylib/rsbridge/lib.rs
 @@ -1,6 +1,8 @@
- // Copyright: Ankitects Pty Ltd and contributors
+ // Copyright: Anki Software, LLC and contributors
  // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
  
 +mod kioku;
@@ -64,7 +64,7 @@ index 654bff924..034ff534e 100644
  use anki::backend::init_backend;
  use anki::backend::Backend as RustBackend;
  use anki::log::set_global_logger;
-@@ -91,6 +93,7 @@ fn _rsbridge(_py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
+@@ -2037,6 +2039,7 @@ fn _rsbridge(_py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
      m.add_wrapped(wrap_pyfunction!(open_backend)).unwrap();
      m.add_wrapped(wrap_pyfunction!(initialize_logging)).unwrap();
      m.add_wrapped(wrap_pyfunction!(syncserver)).unwrap();
@@ -202,7 +202,7 @@ index 000000000..69fefc733
 +    }
 +}
 diff --git a/rslib/src/sync/http_server/mod.rs b/rslib/src/sync/http_server/mod.rs
-index ddac26670..314a5b989 100644
+index a28d0ad36..96b8e17b7 100644
 --- a/rslib/src/sync/http_server/mod.rs
 +++ b/rslib/src/sync/http_server/mod.rs
 @@ -2,6 +2,7 @@
