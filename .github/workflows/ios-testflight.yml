@@ -206,13 +206,12 @@ jobs:
           bin=$RUNNER_TEMP/ccache-bin
           mkdir -p "$bin"
           ccache=$(command -v ccache)
-          for tool in clang clang++; do
-              printf '#!/bin/bash\nexec %s %s "$@"\n' "$ccache" "$(xcrun -f $tool)" > "$bin/$tool"
-              chmod +x "$bin/$tool"
-          done
-          printf '%s\n' "CC = $bin/clang" "CXX = $bin/clang++" \
-              "LD = $(xcrun -f clang)" "LDPLUSPLUS = $(xcrun -f clang++)" \
-              "COMPILER_INDEX_STORE_ENABLE = NO" > "$bin/ccache.xcconfig"
+          printf '#!/bin/bash\nexec %s %s "$@"\n' "$ccache" "$(xcrun -f clang)" > "$bin/clang"
+          chmod +x "$bin/clang"
+          # CC only: Xcode compiles C++ with it too, and a CXX setting
+          # reached Qt's AutoMoc, whose compiler run then failed
+          # ("conflicting deployment targets")
+          printf '%s\n' "CC = $bin/clang" "COMPILER_INDEX_STORE_ENABLE = NO" > "$bin/ccache.xcconfig"
           {
               echo "XCODE_XCCONFIG_FILE=$bin/ccache.xcconfig"
               echo "CCACHE_DIR=$HOME/.ccache"
@@ -222,6 +221,15 @@ jobs:
           } >> "$GITHUB_ENV"
           cat "$bin/clang" "$bin/ccache.xcconfig"
           ccache -z
+
+      # pyo3's config files (build_rust.sh) are written on every run, and
+      # their new file time made cargo rebuild pyo3, rsbridge and its fat LTO.
+      # The script leaves a file with the same contents alone.
+      - name: Stable pyo3 configs
+        working-directory: .
+        run: |
+          for cfg in abi3 cpython; do shared/tools/pyo3/config.sh shared/tools/pyo3/$cfg.cfg > /dev/null; done
+          touch -t 200001010000 build/pyo3/*
 
       - name: Version
         env:
@@ -280,6 +288,9 @@ jobs:
         if: ${{ !inputs.upload }}
         env:
           KIOKU_BUNDLE_ID: ${{ vars.KIOKU_BUNDLE_ID }}
+          # why cargo rebuilds a crate (lines with "dirty"), while the Rust
+          # cache is being tuned
+          CARGO_LOG: cargo::core::compiler::fingerprint=info
         run: |
           tools/build.sh
           mkdir -p dist && cp "build/Kioku-$KIOKU_VERSION-unsigned.ipa" dist/
