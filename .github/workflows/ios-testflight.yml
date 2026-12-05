@@ -253,9 +253,10 @@ jobs:
           owner=${GITHUB_REPOSITORY%/*}
           notes="Unsigned build $GITHUB_RUN_NUMBER of ${GITHUB_SHA::7} (Anki ${ANKI_REF::8} from $ANKI_REPO).
           Install on your phone: https://$owner.github.io/${GITHUB_REPOSITORY#*/}/"
+          # the tag stays where it is: moving it onto a commit that changes a
+          # workflow file needs the workflows permission, which this token
+          # can't have (HTTP 403); the notes name the commit instead
           if gh release view rwkv-latest -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-              gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/rwkv-latest" \
-                  -f sha="$GITHUB_SHA" -F force=true > /dev/null
               gh release edit rwkv-latest -R "$GITHUB_REPOSITORY" --notes "$notes"
           else
               gh release create rwkv-latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
