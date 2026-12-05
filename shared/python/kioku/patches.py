@@ -56,9 +56,10 @@ def apply() -> None:
     aqt.utils._kioku_fit_tooltip = _fit_tooltip
     aqt.utils.tooltip.__code__ = _tooltip.__code__
 
-    from . import prefs
+    from . import ankiconnect, backups, prefs
 
     prefs.install()
+    backups.install()
     _patch_app()
     _patch_audio()
     _patch_profile_saving()
@@ -76,6 +77,9 @@ def apply() -> None:
     _patch_splitters()
     _patch_docks()
     _patch_update_check()
+    _patch_timers()
+    ankiconnect.install()
+    _patch_type_answer()
     _patch_page_html()
     _patch_editor_media()
     _patch_combo_popup()
@@ -187,11 +191,39 @@ def _patch_app() -> None:
         _install_fonts()
         windows.install(self)
         _install_done_bar(self)
+        if sys.platform == "ios":
+            _repaint_after_return(self)
         mediaserver.install()
         syncserver.install()
         devtools.install()
 
     aqt.AnkiApp.__init__ = init
+
+
+def _repaint_windows() -> None:
+    from aqt.qt import QApplication
+
+    for window in QApplication.topLevelWidgets():
+        if window.isVisible():
+            window.repaint()
+
+
+def _repaint_after_return(app) -> None:  # type: ignore[no-untyped-def]
+    """iOS: repaint the windows once Kioku is active again after a return to
+    the foreground. On the return Qt redraws each native window while the
+    app is not active yet; iOS then stamps the frames of the child windows'
+    Metal layers with a relative time the system compositor never shows,
+    and it keeps checking them at the display's full refresh rate for as
+    long as Kioku stays in front (5-7% of a core against under 1%). A new
+    frame in each window once the app is active ends that; a repaint of
+    the top-level windows draws all of them and takes a few milliseconds."""
+    from aqt.qt import Qt
+
+    def on_state(state: Qt.ApplicationState) -> None:
+        if state == Qt.ApplicationState.ApplicationActive:
+            _repaint_windows()
+
+    app.applicationStateChanged.connect(on_state)
 
 
 def _install_fonts() -> None:
@@ -910,6 +942,46 @@ def _patch_docks() -> None:
     from . import maindocks
 
     maindocks.install()
+
+
+def _patch_timers() -> None:
+    """Anki wakes Python every second so that Ctrl+C and SIGTERM reach it
+    without delay. Nobody sends those to a phone app (iOS and Android end it
+    with SIGKILL), so the timer only wakes the app for nothing: stop it."""
+    from aqt.main import AnkiQt
+    from aqt.qt import QTimer
+
+    setup_timers = AnkiQt.setup_timers
+
+    def without_signal_timer(self) -> None:  # type: ignore[no-untyped-def]
+        before = set(map(id, self.findChildren(QTimer)))
+        setup_timers(self)
+        for timer in self.findChildren(QTimer):
+            if (
+                id(timer) not in before
+                and timer.interval() == 1000
+                and not timer.isSingleShot()
+            ):
+                timer.stop()
+
+    AnkiQt.setup_timers = without_signal_timer
+
+
+def _patch_type_answer() -> None:
+    """Android's WebView gives a one-line field the keyboard action "Next"
+    when something focusable follows it in the page, and the keyboard's
+    Enter key then moves the focus instead of sending Enter: the typed answer
+    was never checked (issue #37). Ask for "Go", which sends Enter."""
+    from aqt.reviewer import Reviewer
+
+    question_filter = Reviewer.typeAnsQuestionFilter
+
+    def with_enter_key(self, buf: str) -> str:  # type: ignore[no-untyped-def]
+        return question_filter(self, buf).replace(
+            "<input type=text id=typeans ", "<input type=text id=typeans enterkeyhint=go ", 1
+        )
+
+    Reviewer.typeAnsQuestionFilter = with_enter_key
 
 
 def _patch_page_html() -> None:

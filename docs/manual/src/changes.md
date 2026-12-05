@@ -2,6 +2,32 @@
 
 All releases: [GitHub Releases](https://github.com/krmanik/kioku/releases).
 
+## 0.2.13
+
+Anki 26.09.5.
+
+- Android: the Enter key of the on-screen keyboard checks a typed answer;
+  it moved the focus instead
+  ([issue #37](https://github.com/krmanik/kioku/issues/37)).
+- iPhone, iPad: Kioku could close when a window opened (a loop between
+  laying the window out and the screen's safe area).
+- iPad: message boxes show all their text in landscape; on iPads wider
+  than 1024 points the text ran past the box's right edge.
+- iPad, iPhone with a large collection and little memory: the automatic
+  backup no longer closes Kioku. If the collection doesn't fit in memory
+  the backup is skipped, and File › Create Backup says so.
+- iPhone, iPad: Kioku no longer closes when the system runs out of memory
+  for an image it draws; it skips that image for a moment.
+- Uses less battery with AnkiConnect installed: it checked for other apps
+  40 times a second while none was connected; it now wakes when one
+  connects ([issue #35](https://github.com/krmanik/kioku/issues/35)).
+  Kioku also no longer wakes every second for nothing, and on iPhone and
+  iPad a paused sound no longer wakes it 10 times a second.
+- iPhone, iPad: uses less battery after you switch back to Kioku. Until
+  something changed on screen, the system kept redrawing it at the full
+  refresh rate; Kioku now redraws its window once it is back, and the
+  system's drawing load drops from 5–7% of a processor core to under 1%.
+
 ## 0.2.12
 
 - iPad, iPhone, Android: a JSON error with a very large document no
