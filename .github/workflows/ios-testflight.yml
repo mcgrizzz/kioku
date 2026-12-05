@@ -121,6 +121,14 @@ jobs:
 
       - uses: astral-sh/setup-uv@v6
 
+      # a fresh checkout's files are all newer than the cached builds, and
+      # build_programs.sh rebuilds a program whose glue (shared/programs)
+      # is newer than its stamp: 2 minutes per build for nothing. The cache
+      # keys hash those files, so a real change still rebuilds.
+      - name: Old file times
+        working-directory: .
+        run: git ls-files -z | xargs -0 touch -h -t 200001010000
+
       - name: Tools
         run: |
           brew install protobuf swig ninja pkgconf
@@ -244,13 +252,17 @@ jobs:
           PS4='+ [$(date +%T)] ' bash -x tools/build.sh
           mkdir -p dist && cp "build/Kioku-$KIOKU_VERSION-unsigned.ipa" dist/
 
-      - name: Xcode build times
+      - name: Xcode build summary
         if: ${{ !inputs.upload }}
-        run: sed -n '/Build Timing Summary/,$p' build/xcode-dev.log | head -40
+        run: |
+          # files compiled per target (xcodebuild prints no times)
+          grep -oE "^Compile[A-Za-z]* .*\(in target '[^']+'" build/xcode-dev.log \
+              | sed -E "s/.*in target '([^']+)'/\1/" | sort | uniq -c | sort -rn | head -20
 
       - name: Build logs
         if: failure()
         run: |
+          ls -la build || true
           for log in build/xcode-archive.log build/xcode-upload.log build/xcode-dev.log \
                      build/pymupdf.log build/programs.log build/wheels.log; do
               [ -f "$log" ] && { echo "== $log"; tail -100 "$log"; }
