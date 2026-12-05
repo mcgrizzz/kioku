@@ -45,7 +45,7 @@ if [ -n "$TEAM" ]; then
 else
     SIGNING=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=)
 fi
-xcodebuild -project Kioku.xcodeproj -target Kioku -configuration Release \
+xcodebuild -project Kioku.xcodeproj -target Kioku -configuration Release -showBuildTimingSummary \
     -sdk iphoneos -arch arm64 "${SIGNING[@]}" > "$ROOT/build/xcode-dev.log" 2>&1 || {
     grep -E 'error:|^ld: |Undefined' "$ROOT/build/xcode-dev.log" | sort -u | head -40
     exit 1

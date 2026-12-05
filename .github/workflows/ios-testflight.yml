@@ -167,14 +167,20 @@ jobs:
             !build/pymupdf/venv
           key: ios-pymupdf-${{ hashFiles('build/cache-keys/versions-no-anki.env', 'shared/tools/build_pymupdf.sh') }}
 
+      # the whole Anki checkout, not only target/: a fresh clone's files are
+      # all newer than the cached build, so cargo rebuilt Anki's crates (and
+      # their fat LTO, ~4 min) even for the same commit. A new ANKI_REF
+      # replaces the checkout and keeps target/ (anki_source.sh).
       - name: Cache Rust builds
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
-            ios/deps/anki/target
-          key: ios-rust-${{ hashFiles('shared/versions.env') }}-${{ github.run_id }}
-          restore-keys: ios-rust-
+            ios/deps/anki
+          key: ios-anki-${{ hashFiles('shared/versions.env') }}-${{ github.run_id }}
+          restore-keys: |
+            ios-anki-${{ hashFiles('shared/versions.env') }}-
+            ios-anki-
 
       - name: Version
         env:
@@ -234,8 +240,13 @@ jobs:
         env:
           KIOKU_BUNDLE_ID: ${{ vars.KIOKU_BUNDLE_ID }}
         run: |
-          tools/build.sh
+          # each step of build.sh with the time it started
+          PS4='+ [$(date +%T)] ' bash -x tools/build.sh
           mkdir -p dist && cp "build/Kioku-$KIOKU_VERSION-unsigned.ipa" dist/
+
+      - name: Xcode build times
+        if: ${{ !inputs.upload }}
+        run: sed -n '/Build Timing Summary/,$p' build/xcode-dev.log | head -40
 
       - name: Build logs
         if: failure()
