@@ -119,13 +119,22 @@ jobs:
           name: anki-wheels
           path: ${{ runner.temp }}/anki-wheels
 
+      # Qt, Python, the add-on programs, Python packages and PyMuPDF don't
+      # depend on Anki: key their caches on versions.env without the Anki
+      # pins and comments, so a new ANKI_REF doesn't rebuild ffmpeg, numpy...
+      - name: Cache keys
+        run: |
+          mkdir -p ../build/cache-keys
+          grep -vE '^[[:space:]]*(#|$)|^ANKI_[A-Z_]*=' ../shared/versions.env \
+              > ../build/cache-keys/versions-no-anki.env
+
       - name: Cache Qt and Python
         uses: actions/cache@v4
         with:
           path: |
             ios/deps/qt
             ios/deps/python-ios
-          key: ios-deps-${{ hashFiles('shared/versions.env') }}
+          key: ios-deps-${{ hashFiles('build/cache-keys/versions-no-anki.env') }}
 
       - name: Cache add-on programs and packages
         uses: actions/cache@v4
@@ -135,7 +144,16 @@ jobs:
             build/programs/data
             build/programs/ios
             build/wheels/ios
-          key: ios-programs-${{ hashFiles('shared/versions.env', 'shared/programs/*', 'shared/tools/build_programs.sh', 'shared/tools/build_wheels.sh') }}
+          key: ios-programs-${{ hashFiles('build/cache-keys/versions-no-anki.env', 'shared/programs/*', 'shared/tools/build_programs.sh', 'shared/tools/build_wheels.sh') }}
+
+      # build_pymupdf.sh rebuilds only what is older than its sources
+      - name: Cache PyMuPDF
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/pymupdf
+            !build/pymupdf/venv
+          key: ios-pymupdf-${{ hashFiles('build/cache-keys/versions-no-anki.env', 'shared/tools/build_pymupdf.sh') }}
 
       - name: Cache Rust builds
         uses: actions/cache@v4
