@@ -248,8 +248,7 @@ jobs:
         env:
           KIOKU_BUNDLE_ID: ${{ vars.KIOKU_BUNDLE_ID }}
         run: |
-          # each step of build.sh with the time it started
-          PS4='+ [$(date +%T)] ' bash -x tools/build.sh
+          tools/build.sh
           mkdir -p dist && cp "build/Kioku-$KIOKU_VERSION-unsigned.ipa" dist/
 
       - name: Xcode build summary
