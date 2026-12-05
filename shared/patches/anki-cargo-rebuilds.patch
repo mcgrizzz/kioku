@@ -1,0 +1,19 @@
+diff --git a/rslib/io/src/lib.rs b/rslib/io/src/lib.rs
+index 44787ef50..837194f27 100644
+--- a/rslib/io/src/lib.rs
++++ b/rslib/io/src/lib.rs
+@@ -371,7 +371,13 @@ pub fn write_file_if_changed(path: impl AsRef<Path>, contents: impl AsRef<[u8]>)
+     match std::env::var("CARGO_PKG_NAME") {
+         Ok(pkg) if pkg == "anki_proto" || pkg == "anki_i18n" => {
+             // at comptime for the proto/i18n crates, register implicit output as input
+-            println!("cargo:rerun-if-changed={}", path.to_str().unwrap());
++            // (Kioku: not the files in OUT_DIR, which prost rewrites on every
++            // run: always newer than the last run, they made cargo rebuild the
++            // crate, and everything above it, on every build)
++            let generated = std::env::var_os("OUT_DIR").is_some_and(|out| path.starts_with(out));
++            if !generated {
++                println!("cargo:rerun-if-changed={}", path.to_str().unwrap());
++            }
+         }
+         _ => {}
+     }

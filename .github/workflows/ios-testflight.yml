@@ -192,8 +192,11 @@ jobs:
 
       # Xcode compiles ~900 PyQt6 binding files (sip-build output, the same
       # every time) on each build: 13 minutes. ccache keeps their objects.
-      # Xcode takes the compiler from the CC build setting, here through an
-      # xcconfig file all of the job's xcodebuild runs read.
+      # Xcode takes the compiler from the CC build setting (C++ included),
+      # given in an xcconfig file. Only the app's own build gets it, through
+      # an xcodebuild wrapper: set for every xcodebuild run, it changed what
+      # CMake found while configuring, and Qt's AutoMoc then failed
+      # ("conflicting deployment targets").
       - name: Compiler cache
         uses: actions/cache@v4
         with:
@@ -205,21 +208,25 @@ jobs:
         run: |
           bin=$RUNNER_TEMP/ccache-bin
           mkdir -p "$bin"
-          ccache=$(command -v ccache)
-          printf '#!/bin/bash\nexec %s %s "$@"\n' "$ccache" "$(xcrun -f clang)" > "$bin/clang"
-          chmod +x "$bin/clang"
-          # CC only: Xcode compiles C++ with it too, and a CXX setting
-          # reached Qt's AutoMoc, whose compiler run then failed
-          # ("conflicting deployment targets")
+          printf '#!/bin/bash\nexec %s %s "$@"\n' "$(command -v ccache)" "$(xcrun -f clang)" > "$bin/clang"
           printf '%s\n' "CC = $bin/clang" "COMPILER_INDEX_STORE_ENABLE = NO" > "$bin/ccache.xcconfig"
+          real=$(command -v xcodebuild)
+          cat > "$bin/xcodebuild" <<EOF
+          #!/bin/bash
+          for arg in "\$@"; do
+              [ "\$arg" = Kioku.xcodeproj ] && export XCODE_XCCONFIG_FILE=$bin/ccache.xcconfig
+          done
+          exec $real "\$@"
+          EOF
+          chmod +x "$bin/clang" "$bin/xcodebuild"
+          echo "$bin" >> "$GITHUB_PATH"
           {
-              echo "XCODE_XCCONFIG_FILE=$bin/ccache.xcconfig"
               echo "CCACHE_DIR=$HOME/.ccache"
               echo "CCACHE_MAXSIZE=3G"
               # generated sources and headers are new files on every run
               echo "CCACHE_SLOPPINESS=include_file_mtime,include_file_ctime,time_macros,pch_defines,modules,clang_index_store,system_headers"
           } >> "$GITHUB_ENV"
-          cat "$bin/clang" "$bin/ccache.xcconfig"
+          cat "$bin/clang" "$bin/ccache.xcconfig" "$bin/xcodebuild"
           ccache -z
 
       # pyo3's config files (build_rust.sh) are written on every run, and
@@ -288,9 +295,6 @@ jobs:
         if: ${{ !inputs.upload }}
         env:
           KIOKU_BUNDLE_ID: ${{ vars.KIOKU_BUNDLE_ID }}
-          # why cargo rebuilds a crate (lines with "dirty"), while the Rust
-          # cache is being tuned
-          CARGO_LOG: cargo::core::compiler::fingerprint=info
         run: |
           tools/build.sh
           mkdir -p dist && cp "build/Kioku-$KIOKU_VERSION-unsigned.ipa" dist/
