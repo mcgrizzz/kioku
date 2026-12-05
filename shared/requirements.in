@@ -8,6 +8,8 @@ orjson==3.13.0
 protobuf>=6,<8
 requests[socks]
 typing-extensions
+# the JSchoreels fork: research campaign uploads (aqt.donation_upload)
+aiohttp
 beautifulsoup4
 flask[async]
 jsonschema

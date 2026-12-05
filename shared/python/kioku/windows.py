@@ -54,6 +54,7 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
     QTabBar,
     QTabWidget,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -237,6 +238,13 @@ def _fit_children(w: QWidget, avail: QRect) -> None:
             # its minimum size ignores the suffix: squeezed, "4 hours past
             # midnight" showed as "4 hours past m"
             child.setMinimumWidth(min(child.sizeHint().width(), narrow - 4 * CARD_MARGIN))
+        if isinstance(child, QLabel) and child.wordWrap() and child.minimumWidth() == 0:
+            # Qt keeps a wrapped label with a short text on one line, as
+            # its minimum width ("Your campaign ID: <uuid>" in the RWKV
+            # fork's research dialog: 358 px, the screen's edge cut it off)
+            room = _room(child, w, narrow)
+            if child.minimumSizeHint().width() > room > 0:
+                child.setMinimumWidth(room)
         _grow_with_text(child)
     # message boxes are fitted by WindowManager._fit_message_box
     if isinstance(w, QDialog) and not isinstance(w, QMessageBox):
@@ -642,6 +650,63 @@ def _scroll_pages(tabs: QTabWidget) -> None:
         tabs.currentChanged.connect(lambda _i, tabs=tabs: _relayout_page(tabs))
 
 
+SCROLL_BODY = "kiokuScrollBody"
+
+
+def _scroll_dialog(w: QDialog) -> None:
+    """A dialog laid out for a desktop's height (the RWKV fork's research
+    invitation: a heading, a box of details, two check boxes with long
+    explanations) is taller than a phone's screen once it fills it: Qt
+    squeezed its rows onto each other, their text cut off, and nothing
+    scrolled. Its contents scroll instead, with a drag; a button box at the
+    bottom stays below them, always in reach. Dialogs with a list, text
+    area, tabs or web page use the screen's height themselves (and take
+    drags), so they are left alone, as are dialogs that lay themselves out
+    edge to edge."""
+    layout = w.layout()
+    if layout is None or w.findChild(QScrollArea, SCROLL_BODY) is not None:
+        return
+    if any(_option(w, name) for name in OPTIONS):
+        return
+    for child in w.findChildren(QWidget):
+        if isinstance(child, (QAbstractScrollArea, QTabWidget)) and not isinstance(child, TabStrip):
+            return
+        if _is_web_view(child):
+            return
+    buttons = None
+    last = layout.itemAt(layout.count() - 1) if layout.count() else None
+    if isinstance(layout, QBoxLayout) and last is not None and isinstance(last.widget(), QDialogButtonBox):
+        buttons = last.widget()
+        layout.takeAt(layout.count() - 1)
+    margins = layout.contentsMargins()
+    body = QWidget()
+    # takes the layout and its widgets off the dialog (QWidget::setLayout
+    # steals a layout from a widget parent)
+    body.setLayout(layout)
+    scroll = QScrollArea()
+    scroll.setObjectName(SCROLL_BODY)
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    for policy in (scroll.setHorizontalScrollBarPolicy, scroll.setVerticalScrollBarPolicy):
+        policy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    scroll.setWidget(body)
+    QScroller.grabGesture(scroll.viewport(), QScroller.ScrollerGestureType.LeftMouseButtonGesture)
+    outer = QVBoxLayout(w)
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(0)
+    outer.addWidget(scroll, 1)
+    if buttons is not None:
+        # the dialog's margins go around its buttons; above them, the
+        # contents keep theirs
+        layout.setContentsMargins(margins.left(), margins.top(), margins.right(), 0)
+        outer.setContentsMargins(0, 0, 0, 0)
+        row = QVBoxLayout()
+        row.setContentsMargins(margins.left(), max(margins.bottom(), 8), margins.right(), margins.bottom())
+        row.addWidget(buttons)
+        outer.addLayout(row)
+    outer.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+
+
 RELAYOUT_PROPERTY = "kiokuRelayoutOnShow"
 
 
@@ -997,6 +1062,12 @@ class WindowManager(QObject):
             border = self._border(obj)
             if border is not None:
                 border.place()
+            elif obj.property(OWN_MARGINS) is not None and obj.isVisible():
+                # a window that fills the screen resized itself (the RWKV
+                # fork's research dialog calls adjustSize() when its
+                # details open): it was left smaller and wider than the
+                # screen
+                QTimer.singleShot(0, lambda w=obj: self._refill(w))
         elif kind == QEvent.Type.Show and _is_web_view(obj):
             # a web view an edge-to-edge window shows later
             window = obj.window()
@@ -1081,6 +1152,8 @@ class WindowManager(QObject):
         if bar is not None:
             bar.setHidden(_option(w, HIDE_TITLE_BAR))
         w.setMinimumSize(0, 0)
+        if isinstance(w, QDialog):
+            _scroll_dialog(w)
         layout = w.layout()
         if isinstance(w, QDialog) and layout is not None:
             # it fills the screen: wrapped text that needs more lines than
@@ -1089,6 +1162,15 @@ class WindowManager(QObject):
             layout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         _fill(w, avail)
         self._layout(w)
+
+    def _refill(self, w: QWidget) -> None:
+        if sip.isdeleted(w) or not w.isVisible() or self._border(w) is not None:
+            return
+        avail = _available()
+        expected = avail.adjusted(0, 0, 0, 1) if sys.platform == "android" else avail
+        if w.geometry() != expected and self._manageable(w):
+            w.setMinimumSize(0, 0)
+            _fill(w, avail)
 
     def _layout(self, w: QWidget) -> None:
         """Margins = safe area + the window's own + the title bar. Qt merges

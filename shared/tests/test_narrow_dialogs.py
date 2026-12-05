@@ -1,7 +1,8 @@
 """kioku.windows: desktop dialogs fitted to a phone's width. Long check box
 texts wrap, side-by-side rows and label/field grids stack, a fixed-height box
 grows with its wrapped text (Preferences on an iPhone: GitHub issue reports
-of pages wider than the screen and AnkiHub's text cut off)."""
+of pages wider than the screen and AnkiHub's text cut off). Dialogs taller
+than the screen scroll (the RWKV fork's research invitation)."""
 
 from __future__ import annotations
 
@@ -14,11 +15,14 @@ from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
     QDialog,
+    QDialogButtonBox,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QListWidget,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QVBoxLayout,
@@ -128,3 +132,74 @@ def test_main_window_rows_are_left_alone() -> None:
     fit_window = windows._fit_children
     fit_window(window, SCREEN)
     assert row.direction() == row.Direction.LeftToRight
+
+
+def tall_dialog() -> tuple[QDialog, QDialogButtonBox, list[QLabel]]:
+    """Like the RWKV fork's research invitation: long explanations, then a
+    button box."""
+    dialog = QDialog()
+    layout = QVBoxLayout(dialog)
+    labels = []
+    for _ in range(12):
+        label = QLabel(LONG * 8)
+        label.setWordWrap(True)
+        layout.addWidget(label)
+        labels.append(label)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+    layout.addWidget(buttons)
+    return dialog, buttons, labels
+
+
+def test_tall_dialog_scrolls_with_its_buttons_below() -> None:
+    dialog, buttons, labels = tall_dialog()
+    fit(dialog)
+    windows._scroll_dialog(dialog)
+    for _ in range(5):
+        app.processEvents()
+    scroll = dialog.findChild(QScrollArea, windows.SCROLL_BODY)
+    assert scroll is not None
+    assert scroll.widget().height() > scroll.viewport().height()
+    # no row squeezed onto the next
+    for label in labels:
+        assert label.height() >= label.heightForWidth(label.width())
+        assert scroll.isAncestorOf(label)
+    # the buttons stay in reach below the scrolling part
+    assert not scroll.isAncestorOf(buttons) and buttons.isVisible()
+    assert buttons.geometry().top() >= scroll.geometry().bottom()
+    # once only
+    windows._scroll_dialog(dialog)
+    assert len(dialog.findChildren(QScrollArea, windows.SCROLL_BODY)) == 1
+
+
+def test_dialog_with_a_list_does_not_scroll_as_a_whole() -> None:
+    dialog, _buttons, _labels = tall_dialog()
+    dialog.layout().insertWidget(0, QListWidget())
+    fit(dialog)
+    windows._scroll_dialog(dialog)
+    assert dialog.findChild(QScrollArea, windows.SCROLL_BODY) is None
+
+
+def test_short_wrapped_label_can_get_narrower_than_its_line() -> None:
+    # Qt's minimum width for a wrapped label with a short text is its one
+    # line: the research dialog's "Your campaign ID: <uuid>"
+    dialog = QDialog()
+    label = QLabel("Your campaign ID: 6dd22fd0-1234-4abc-8def-0123456789ab and more")
+    label.setWordWrap(True)
+    row = QVBoxLayout()
+    row.setContentsMargins(120, 0, 0, 0)
+    row.addWidget(label)
+    QVBoxLayout(dialog).addLayout(row)
+    fit(dialog)
+    assert dialog.layout().totalMinimumSize().width() <= SCREEN.width()
+    assert label.height() >= label.heightForWidth(label.width())
+
+
+def test_window_that_shrinks_itself_fills_the_screen_again() -> None:
+    # the research dialog calls adjustSize() when its details open
+    dialog = QDialog()
+    QVBoxLayout(dialog).addWidget(QLabel("text"))
+    fit(dialog)
+    dialog.adjustSize()
+    manager = type("M", (), {"_border": staticmethod(lambda w: None), "_manageable": lambda self, w: True})()
+    windows.WindowManager._refill(manager, dialog)
+    assert dialog.geometry() == SCREEN
