@@ -2,17 +2,41 @@
   <img src="shared/icon/kioku.svg" width="120" alt="Kioku icon">
 </p>
 
-<h1 align="center">Kioku</h1>
+<h1 align="center">Kioku RWKV</h1>
 
-> [!IMPORTANT]
-> **This fork: Kioku RWKV.** The iOS app built from
-> [JSchoreels/anki](https://github.com/JSchoreels/anki) (FSRS-7, RWKV) on the
-> [`rwkv`](https://github.com/mcgrizzz/kioku/tree/rwkv) branch.
->
-> **📲 [Install on iPhone (LiveContainer)](https://mcgrizzz.github.io/kioku/)** ·
-> [Download .ipa](https://github.com/mcgrizzz/kioku/releases/download/rwkv-latest/Kioku-RWKV.ipa) ·
-> [Latest build](https://github.com/mcgrizzz/kioku/releases/tag/rwkv-latest) ·
-> [Build runs](https://github.com/mcgrizzz/kioku/actions/workflows/ios-testflight.yml)
+<p align="center">
+  <b>Anki desktop on your iPhone, with the FSRS-7 and RWKV schedulers.</b><br>
+  A fork of <a href="https://github.com/krmanik/kioku">Kioku</a> built from
+  <a href="https://github.com/JSchoreels/anki">JSchoreels/anki</a>, the FSRS-7/RWKV fork of Anki.
+</p>
+
+<p align="center">
+  <img alt="FSRS-7" src="https://img.shields.io/badge/FSRS--7-scheduler-7C3AED">
+  <img alt="RWKV" src="https://img.shields.io/badge/RWKV-scheduler-DB2777">
+  <img alt="iPhone and iPad" src="https://img.shields.io/badge/iPhone%20%26%20iPad-iOS%2017%2B-000000?logo=apple&logoColor=white">
+</p>
+
+<h3 align="center">⬇️ Download this fork ⬇️</h3>
+
+<p align="center">
+  <a href="https://mcgrizzz.github.io/kioku/"><img alt="Install on iPhone (LiveContainer)" src="https://img.shields.io/badge/Install%20on%20iPhone-LiveContainer-2557D6?labelColor=333333&style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/mcgrizzz/kioku/releases/download/rwkv-latest/Kioku-RWKV.ipa"><img alt="Download .ipa" src="https://img.shields.io/badge/Download-.ipa-000000?labelColor=333333&style=for-the-badge&logo=apple&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <sub>Open <b>Install on iPhone</b> on your phone; it opens LiveContainer, which installs the app.
+  Or sideload the <b>.ipa</b> yourself.</sub><br>
+  <a href="https://github.com/mcgrizzz/kioku/releases/tag/rwkv-latest">Latest build</a> ·
+  <a href="https://github.com/mcgrizzz/kioku/actions/workflows/ios-testflight.yml">Build runs</a> ·
+  <a href="https://github.com/mcgrizzz/kioku/tree/rwkv">Source (<code>rwkv</code> branch)</a>
+</p>
+
+---
+
+> [!NOTE]
+> **Everything below is the original Kioku README.** Its download buttons get
+> upstream Kioku with stock Anki (no FSRS-7 or RWKV). For this fork, use the
+> buttons above.
 
 <p align="center">
   <b>The real Anki desktop app on your phone, in your browser and on your own server.</b><br>
