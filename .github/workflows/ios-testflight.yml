@@ -17,6 +17,14 @@
 #   variable  KIOKU_BUNDLE_ID                         e.g. com.yourname.kioku
 #
 # A push to the rwkv branch builds the unsigned .ipa (no secrets needed).
+#
+# Fast builds on a paid Mac with more cores (a cold build is mostly C and
+# Rust compiling, which spreads over the cores): set the variable
+#   IOS_FAST_RUNNER   its runs-on label, e.g. warp-macos-15-arm64-12x
+#                     (WarpBuild) or macos-latest-xlarge (GitHub, Team plan)
+# then either tick "fast" when running the workflow by hand, or set the
+# variable IOS_FAST to true to build every push there. Without
+# IOS_FAST_RUNNER, builds stay on the free macos-latest.
 name: iOS TestFlight (fork)
 
 on:
@@ -33,6 +41,10 @@ on:
         description: "App version (CFBundleShortVersionString; empty: ANKI_PY_VERSION)"
         required: false
         default: ""
+      fast:
+        description: "Fast: build on the paid Mac runner in the IOS_FAST_RUNNER variable"
+        type: boolean
+        default: false
 
 permissions:
   # unsigned builds go to the rwkv-latest prerelease (install page: gh-pages)
@@ -99,7 +111,7 @@ jobs:
 
   ios:
     needs: wheels
-    runs-on: macos-latest
+    runs-on: ${{ ((inputs.fast || vars.IOS_FAST == 'true') && vars.IOS_FAST_RUNNER) || 'macos-latest' }}
     timeout-minutes: 240
     defaults:
       run:
