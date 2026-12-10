@@ -42,6 +42,15 @@
   .note { color: var(--muted); font-size: 14px; margin-top: 20px; }
   a { color: var(--accent); }
   code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .copy {
+    display: flex; gap: 8px; align-items: center; margin-top: 12px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px;
+  }
+  .copy code { flex: 1; overflow-wrap: anywhere; }
+  .copy button {
+    font: inherit; font-size: 15px; font-weight: 600; color: var(--accent);
+    background: none; border: 0; padding: 4px 6px; cursor: pointer;
+  }
 </style>
 </head>
 <body>
@@ -49,17 +58,20 @@
   <h1>Kioku RWKV</h1>
   <p class="sub">Anki desktop for iPhone, built from the JSchoreels/anki fork (FSRS-7, RWKV).</p>
 
-  <a id="lc" class="btn primary" href="#">Install in LiveContainer</a>
-  <a id="ipa" class="btn secondary" href="#">Download .ipa</a>
+  <a id="src-lc" class="btn primary" href="#">Add to LiveContainer</a>
+  <a id="src-ss" class="btn secondary" href="#">Add to SideStore</a>
+  <a id="src-as" class="btn secondary" href="#">Add to AltStore</a>
 
   <dl class="card" id="info">
     <dt>Latest build</dt><dd id="build">Checking…</dd>
   </dl>
 
+  <div class="copy"><code id="src-url"></code><button id="copy" type="button">Copy</button></div>
+
   <p class="note">
-    Tapping Install opens LiveContainer, which downloads and installs the app.
-    It needs <a href="https://github.com/LiveContainer/LiveContainer">LiveContainer</a>
-    installed first. To sideload from a computer instead, use Download with Sideloadly.
+    Each button adds this page's source to the app, which then lists Kioku RWKV and
+    offers every new build as an update. LiveContainer needs version 3.7 or later.
+    Or paste the address above under Sources.
   </p>
 </main>
 <script>
@@ -68,10 +80,18 @@
     ? location.hostname.split(".")[0] : "mcgrizzz";
   const repo = location.pathname.split("/").filter(Boolean)[0] || "kioku";
   const tag = "rwkv-latest";
-  const ipa = `https://github.com/${owner}/${repo}/releases/download/${tag}/Kioku-RWKV.ipa`;
 
-  document.getElementById("ipa").href = ipa;
-  document.getElementById("lc").href = "livecontainer://install?url=" + encodeURIComponent(ipa);
+  // AltStore-format source, rebuilt with each .ipa (ios/tools/altsource.py)
+  const source = `https://github.com/${owner}/${repo}/releases/download/${tag}/apps.json`;
+  const add = scheme => `${scheme}://source?url=` + encodeURIComponent(source);
+  document.getElementById("src-lc").href = "livecontainer://sources?url=" + encodeURIComponent(source);
+  document.getElementById("src-ss").href = add("sidestore");
+  document.getElementById("src-as").href = add("altstore");
+  document.getElementById("src-url").textContent = source;
+  const copy = document.getElementById("copy");
+  copy.onclick = () => navigator.clipboard.writeText(source).then(() => {
+    copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+  });
 
   const build = document.getElementById("build");
   fetch(`https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}`)
