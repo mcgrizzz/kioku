@@ -19,13 +19,12 @@
 <h3 align="center">⬇️ Download this fork ⬇️</h3>
 
 <p align="center">
-  <a href="https://mcgrizzz.github.io/kioku/"><img alt="Install on iPhone (LiveContainer)" src="https://img.shields.io/badge/Install%20on%20iPhone-LiveContainer-2557D6?labelColor=333333&style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/mcgrizzz/kioku/releases/download/rwkv-latest/Kioku-RWKV.ipa"><img alt="Download .ipa" src="https://img.shields.io/badge/Download-.ipa-000000?labelColor=333333&style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://mcgrizzz.github.io/kioku/"><img alt="Add to LiveContainer, SideStore or AltStore" src="https://img.shields.io/badge/Add%20source-LiveContainer%20%C2%B7%20SideStore%20%C2%B7%20AltStore-2557D6?labelColor=333333&style=for-the-badge&logo=apple&logoColor=white"></a>
 </p>
 
 <p align="center">
-  <sub>Open <b>Install on iPhone</b> on your phone; it opens LiveContainer, which installs the app.
-  Or sideload the <b>.ipa</b> yourself.</sub><br>
+  <sub>Open it on your phone and add the source to LiveContainer, SideStore or AltStore;
+  each new build then shows up there as an update.</sub><br>
   <a href="https://github.com/mcgrizzz/kioku/releases/tag/rwkv-latest">Latest build</a> ·
   <a href="https://github.com/mcgrizzz/kioku/actions/workflows/ios-testflight.yml">Build runs</a> ·
   <a href="https://github.com/mcgrizzz/kioku/tree/rwkv">Source (<code>rwkv</code> branch)</a>
