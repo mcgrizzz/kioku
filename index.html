@@ -84,7 +84,8 @@
   // AltStore-format source, rebuilt with each .ipa (ios/tools/altsource.py)
   const source = `https://github.com/${owner}/${repo}/releases/download/${tag}/apps.json`;
   const add = scheme => `${scheme}://source?url=` + encodeURIComponent(source);
-  document.getElementById("src-lc").href = "livecontainer://sources?url=" + encodeURIComponent(source);
+  // LiveContainer 3.7's notes say livecontainer://sources; its code handles "source"
+  document.getElementById("src-lc").href = add("livecontainer");
   document.getElementById("src-ss").href = add("sidestore");
   document.getElementById("src-as").href = add("altstore");
   document.getElementById("src-url").textContent = source;
