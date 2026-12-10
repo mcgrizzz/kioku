@@ -1,0 +1,175 @@
+# Watches https://github.com/JSchoreels/anki/releases and builds each new
+# release for iOS (the rwkv branch's "iOS TestFlight (fork)" workflow, which
+# publishes the .ipa to the rwkv-latest release and the install page).
+#
+# - Same Anki base (26.11b1+fsrs7.build.124 after ...build.123): moves
+#   ANKI_REF and ANKI_RELEASE in shared/versions.env on rwkv, pushes, and
+#   starts the build there.
+# - New Anki base (26.11+fsrs7... after 26.11b1+fsrs7...): Python, Qt, PyQt6
+#   and package pins can move and patches may need work, so it pushes a
+#   branch rwkv-watch/<tag> with the pins updated (shared/tools/anki_pins.py),
+#   builds it without publishing and opens a pull request into rwkv (if
+#   Actions may create pull requests here). Merging it publishes.
+#
+# Only full releases: GitHub's "latest" skips pre-releases and drafts. Runs
+# from main because GitHub schedules workflows of the default branch only.
+name: RWKV release watch
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "JSchoreels/anki release tag (empty: latest)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: rwkv-watch
+  cancel-in-progress: false
+
+env:
+  FORK: JSchoreels/anki
+  BRANCH: rwkv
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BRANCH }}
+
+      - name: Latest release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          tag=${INPUT_TAG:-$(gh api "repos/$FORK/releases/latest" --jq .tag_name)}
+          sha=$(gh api "repos/$FORK/commits/$(jq -rn --arg t "$tag" '$t|@uri')" --jq .sha)
+          source shared/versions.env
+          echo "$FORK: release $tag at $sha; rwkv builds ${ANKI_RELEASE:-?} at $ANKI_REF"
+          if [ "$sha" = "$ANKI_REF" ]; then
+            echo "Up to date."; echo "action=none" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # a commit set by hand that already contains the release
+          status=$(gh api "repos/$FORK/compare/$ANKI_REF...$sha" --jq .status)
+          if [ "$status" = behind ]; then
+            echo "ANKI_REF is newer than $tag; leaving it."; echo "action=none" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          base=${tag%%+*}
+          if [ "$base" = "$ANKI_TAG" ]; then
+            action=bump
+          else
+            action=pr
+            pr_branch="rwkv-watch/$tag"
+            if git ls-remote --exit-code -q origin "refs/heads/$pr_branch" ||
+                [ -n "$(gh pr list -R "$GITHUB_REPOSITORY" --head "$pr_branch" --state all --json number --jq '.[].number')" ]; then
+              echo "Branch $pr_branch exists already."; echo "action=none" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            echo "pr_branch=$pr_branch" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "action=$action"
+            echo "tag=$tag"
+            echo "sha=$sha"
+            echo "base=$base"
+            echo "old_base=$ANKI_TAG"
+            echo "old=${ANKI_RELEASE:-${ANKI_REF::8}}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Move ANKI_REF
+        if: steps.release.outputs.action != 'none'
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          sed -i "s/^ANKI_REF=.*/ANKI_REF=$SHA/" shared/versions.env
+          if grep -q '^ANKI_RELEASE=' shared/versions.env; then
+            sed -i "s/^ANKI_RELEASE=.*/ANKI_RELEASE=$TAG/" shared/versions.env
+          else
+            sed -i "/^ANKI_REF=/a ANKI_RELEASE=$TAG" shared/versions.env
+          fi
+
+      - uses: astral-sh/setup-uv@v6
+        if: steps.release.outputs.action == 'pr'
+
+      - name: New Anki base's pins
+        if: steps.release.outputs.action == 'pr'
+        env:
+          BASE: ${{ steps.release.outputs.base }}
+          OLD_BASE: ${{ steps.release.outputs.old_base }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          # PyPI normalises 26.09.1 to 26.9.1
+          py=$(uvx --from packaging python -c "from packaging.version import Version; print(Version('$BASE'))")
+          old_py=$(sed -n 's/^ANKI_PY_VERSION=//p' shared/versions.env)
+          sed -i "s/^ANKI_TAG=.*/ANKI_TAG=$BASE/; s/^ANKI_PY_VERSION=.*/ANKI_PY_VERSION=$py/" shared/versions.env
+          sed -i "1s/(aqt\/anki $old_py)/(aqt\/anki $py)/" shared/requirements.in
+          git clone -q --filter=blob:none --no-checkout "https://github.com/$FORK" "$RUNNER_TEMP/anki"
+          git -C "$RUNNER_TEMP/anki" fetch -q origin "$SHA"
+          python3 -I shared/tools/anki_pins.py update "$RUNNER_TEMP/anki" "$SHA"
+          python=$(sed -n 's/^PYTHON_FULL_VERSION=//p' shared/versions.env)
+          python3 -I shared/tools/anki_pins.py constraints "$RUNNER_TEMP/anki" "$SHA" > "$RUNNER_TEMP/anki-constraints.txt"
+          uv pip compile -q -p "${python%.*}" -c "$RUNNER_TEMP/anki-constraints.txt" \
+            --custom-compile-command "shared/tools/anki_pins.py constraints android/deps/anki > c.txt; uv pip compile -p ${python%.*} -c c.txt shared/requirements.in -o shared/requirements.txt" \
+            shared/requirements.in -o shared/requirements.txt
+          git diff --stat
+
+      - name: Push to rwkv and build
+        if: steps.release.outputs.action == 'bump'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          OLD: ${{ steps.release.outputs.old }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "Build from $FORK $TAG" \
+            -m "Moved from $OLD by rwkv-watch: https://github.com/$FORK/releases/tag/$(jq -rn --arg t "$TAG" '$t|@uri')"
+          git push origin "HEAD:$BRANCH"
+          # pushes made with GITHUB_TOKEN start no workflows by themselves;
+          # dispatching one is allowed
+          gh workflow run ios-testflight.yml --ref "$BRANCH" -f upload=false
+          echo "Building $TAG: https://github.com/$GITHUB_REPOSITORY/actions/workflows/ios-testflight.yml" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Branch, pull request and build
+        if: steps.release.outputs.action == 'pr'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          BASE: ${{ steps.release.outputs.base }}
+          OLD_BASE: ${{ steps.release.outputs.old_base }}
+          OLD: ${{ steps.release.outputs.old }}
+          PR_BRANCH: ${{ steps.release.outputs.pr_branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -qc "$PR_BRANCH"
+          git commit -qam "Build from $FORK $TAG (Anki $BASE)" -m "Moved from $OLD by rwkv-watch."
+          git push -q origin "HEAD:refs/heads/$PR_BRANCH"
+          gh workflow run ios-testflight.yml --ref "$PR_BRANCH" -f upload=false
+          url="https://github.com/$FORK/releases/tag/$(jq -rn --arg t "$TAG" '$t|@uri')"
+          cat > "$RUNNER_TEMP/body.md" <<BODY
+          [$TAG]($url) moves the fork's Anki base from $OLD_BASE to $BASE (was $OLD).
+
+          - [x] \`shared/versions.env\`: ANKI_TAG, ANKI_PY_VERSION, ANKI_REF, ANKI_RELEASE and the release's Python, Qt, PyQt6 and sip pins
+          - [x] \`shared/requirements.txt\` compiled against the release's uv.lock
+          - [ ] The iOS build of this branch (Actions → iOS TestFlight (fork)) passes; it is not published
+          - [ ] Python changed? iOS needs BeeWare's matching PYTHON_APPLE_SUPPORT_TAG
+          - [ ] Merge to build and publish the .ipa (fb1c8e2 shows what the 26.11b1 move needed)
+          BODY
+          # needs Settings → Actions → "Allow GitHub Actions to create and
+          # approve pull requests"; without it the branch and its build stay
+          if ! gh pr create -R "$GITHUB_REPOSITORY" --base "$BRANCH" --head "$PR_BRANCH" \
+              --title "Build from $FORK $TAG (Anki $BASE)" --body-file "$RUNNER_TEMP/body.md"; then
+            echo "::warning::No pull request (Actions may not create them here). Open one from https://github.com/$GITHUB_REPOSITORY/compare/$BRANCH...$PR_BRANCH"
+          fi
