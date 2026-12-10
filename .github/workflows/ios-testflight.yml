@@ -308,3 +308,19 @@ jobs:
                   --prerelease --title "Kioku RWKV (sideload)" --notes "$notes"
           fi
           gh release upload rwkv-latest -R "$GITHUB_REPOSITORY" dist/Kioku-RWKV.ipa --clobber
+          # AltStore-format source for SideStore, AltStore and LiveContainer
+          # (ios/tools/altsource.py); uploaded after the .ipa it describes
+          base=https://github.com/$GITHUB_REPOSITORY/releases/download/rwkv-latest
+          changes=""
+          if [ -n "${ANKI_RELEASE:-}" ]; then
+              changes=$(gh api "repos/${ANKI_REPO#https://github.com/}/releases/tags/$(jq -rn --arg t "$ANKI_RELEASE" '$t|@uri')" \
+                  --jq .body 2>/dev/null | head -c 4000 || true)
+          fi
+          NOTES="Anki ${ANKI_RELEASE:-${ANKI_REF::8}} from $ANKI_REPO, Kioku ${GITHUB_SHA::7}.${changes:+
+
+          $changes}" \
+          SOURCE_URL=$base/apps.json WEBSITE=https://$owner.github.io/${GITHUB_REPOSITORY#*/}/ \
+          ICON_URL=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/shared/icon/kioku-1024.png \
+              python3 -I tools/altsource.py build/xcode-dev/Release-iphoneos/Kioku.app \
+                  dist/Kioku-RWKV.ipa "$base/Kioku-RWKV.ipa" dist/apps.json
+          gh release upload rwkv-latest -R "$GITHUB_REPOSITORY" dist/apps.json --clobber
