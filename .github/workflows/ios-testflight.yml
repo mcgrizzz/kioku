@@ -17,6 +17,7 @@
 #   variable  KIOKU_BUNDLE_ID                         e.g. com.yourname.kioku
 #
 # A push to the rwkv branch builds the unsigned .ipa (no secrets needed).
+# rwkv-watch.yml (on main) starts it when JSchoreels/anki publishes a release.
 #
 # Fast builds on a paid Mac with more cores (a cold build is mostly C and
 # Rust compiling, which spreads over the cores): set the variable
@@ -287,14 +288,15 @@ jobs:
       # a fixed public URL for the .ipa, which the install page on gh-pages
       # hands to LiveContainer (livecontainer://install?url=...)
       - name: Publish to the rwkv-latest prerelease
-        if: ${{ !inputs.upload }}
+        # builds of other branches (rwkv-watch's pull requests) stay artifacts
+        if: ${{ !inputs.upload && github.ref == 'refs/heads/rwkv' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           source ../shared/versions.env
           cp "dist/Kioku-$KIOKU_VERSION-unsigned.ipa" dist/Kioku-RWKV.ipa
           owner=${GITHUB_REPOSITORY%/*}
-          notes="Unsigned build $GITHUB_RUN_NUMBER of ${GITHUB_SHA::7} (Anki ${ANKI_REF::8} from $ANKI_REPO).
+          notes="Unsigned build $GITHUB_RUN_NUMBER of ${GITHUB_SHA::7} (Anki ${ANKI_RELEASE:-${ANKI_REF::8}} from $ANKI_REPO).
           Install on your phone: https://$owner.github.io/${GITHUB_REPOSITORY#*/}/"
           # the tag stays where it is: moving it onto a commit that changes a
           # workflow file needs the workflows permission, which this token
