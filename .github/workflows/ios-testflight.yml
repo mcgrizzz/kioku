@@ -19,6 +19,11 @@
 # A push to the rwkv branch builds the unsigned .ipa (no secrets needed).
 # rwkv-watch.yml (on main) starts it when JSchoreels/anki publishes a release.
 #
+# Run by hand with generator "ninja", it builds without Xcode
+# (KIOKU_GENERATOR=ninja, ios/CMakeLists.txt) as "Kioku Ninja", a separate
+# app (bundle id <id>.ninja), and publishes it to the ninja-test prerelease
+# instead of rwkv-latest.
+#
 # Fast builds on a paid Mac with more cores (a cold build is mostly C and
 # Rust compiling, which spreads over the cores): set the variable
 #   IOS_FAST_RUNNER   its runs-on label, e.g. warp-macos-15-arm64-12x
@@ -46,13 +51,18 @@ on:
         description: "Fast: build on the paid Mac runner in the IOS_FAST_RUNNER variable"
         type: boolean
         default: false
+      generator:
+        description: "Unsigned build: xcode, or ninja (test build without Xcode, ninja-test prerelease)"
+        type: choice
+        options: [xcode, ninja]
+        default: xcode
 
 permissions:
   # unsigned builds go to the rwkv-latest prerelease (install page: gh-pages)
   contents: write
 
 concurrency:
-  group: ios-testflight
+  group: ios-testflight-${{ inputs.generator || 'xcode' }}
   cancel-in-progress: false
 
 jobs:
@@ -117,6 +127,8 @@ jobs:
     defaults:
       run:
         working-directory: ios
+    env:
+      KIOKU_GENERATOR: ${{ (!inputs.upload && inputs.generator) || 'xcode' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -258,11 +270,15 @@ jobs:
         env:
           KIOKU_BUNDLE_ID: ${{ vars.KIOKU_BUNDLE_ID }}
         run: |
+          if [ "$KIOKU_GENERATOR" = ninja ]; then
+              export KIOKU_BUNDLE_ID=${KIOKU_BUNDLE_ID:-io.ankidesk.kioku}.ninja
+              export KIOKU_DISPLAY_NAME="Kioku Ninja"
+          fi
           tools/build.sh
           mkdir -p dist && cp "build/Kioku-$KIOKU_VERSION-unsigned.ipa" dist/
 
       - name: Xcode build summary
-        if: ${{ !inputs.upload }}
+        if: ${{ !inputs.upload && env.KIOKU_GENERATOR == 'xcode' }}
         run: |
           # files compiled per target (xcodebuild prints no times)
           grep -oE "^Compile[A-Za-z]* .*\(in target '[^']+'" build/xcode-dev.log \
@@ -273,10 +289,26 @@ jobs:
         run: |
           ls -la build || true
           for log in build/xcode-archive.log build/xcode-upload.log build/xcode-dev.log \
+                     build/ninja-cmake.log build/ninja.log \
                      build/pymupdf.log build/programs.log build/wheels.log; do
               [ -f "$log" ] && { echo "== $log"; tail -100 "$log"; }
           done
           true
+
+      # how this build differs from the one published in rwkv-latest
+      # (Xcode-built): files, Info.plist, the executable's load commands
+      - name: Compare with rwkv-latest
+        if: ${{ !inputs.upload }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$RUNNER_TEMP/xcode-build
+          rm -rf "$base" && mkdir -p "$base"
+          gh release download rwkv-latest -R "$GITHUB_REPOSITORY" -p Kioku-RWKV.ipa -D "$base"
+          (cd "$base" && unzip -q Kioku-RWKV.ipa)
+          python3 -I tools/compare_apps.py "$base/Payload/Kioku.app" "$(cat build/app-path)" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.upload }}
@@ -289,7 +321,7 @@ jobs:
       # hands to LiveContainer (livecontainer://install?url=...)
       - name: Publish to the rwkv-latest prerelease
         # builds of other branches (rwkv-watch's pull requests) stay artifacts
-        if: ${{ !inputs.upload && github.ref == 'refs/heads/rwkv' }}
+        if: ${{ !inputs.upload && github.ref == 'refs/heads/rwkv' && env.KIOKU_GENERATOR == 'xcode' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -321,6 +353,23 @@ jobs:
           $changes}" \
           SOURCE_URL=$base/apps.json WEBSITE=https://$owner.github.io/${GITHUB_REPOSITORY#*/}/ \
           ICON_URL=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/shared/icon/kioku-1024.png \
-              python3 -I tools/altsource.py build/xcode-dev/Release-iphoneos/Kioku.app \
+              python3 -I tools/altsource.py "$(cat build/app-path)" \
                   dist/Kioku-RWKV.ipa "$base/Kioku-RWKV.ipa" dist/apps.json
           gh release upload rwkv-latest -R "$GITHUB_REPOSITORY" dist/apps.json --clobber
+
+      # the Ninja build: its own prerelease, not in the apps.json source
+      - name: Publish to the ninja-test prerelease
+        if: ${{ !inputs.upload && env.KIOKU_GENERATOR == 'ninja' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "dist/Kioku-$KIOKU_VERSION-unsigned.ipa" dist/Kioku-Ninja.ipa
+          notes="Test: built with Ninja instead of Xcode (build $GITHUB_RUN_NUMBER of ${GITHUB_SHA::7}).
+          Installs as a separate app, Kioku Ninja."
+          if gh release view ninja-test -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              gh release edit ninja-test -R "$GITHUB_REPOSITORY" --notes "$notes"
+          else
+              gh release create ninja-test -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+                  --prerelease --title "Kioku Ninja (test)" --notes "$notes"
+          fi
+          gh release upload ninja-test -R "$GITHUB_REPOSITORY" dist/Kioku-Ninja.ipa --clobber

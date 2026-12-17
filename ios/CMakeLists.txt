@@ -18,6 +18,7 @@ set(KIOKU_VERSION "${ANKI_PY_VERSION}" CACHE STRING "App version shown in Settin
 set(KIOKU_BUILD "1" CACHE STRING "Build number (CFBundleVersion)")
 # your own for TestFlight: a bundle id is registered to one Apple team
 set(KIOKU_BUNDLE_ID "io.ankidesk.kioku" CACHE STRING "Bundle identifier")
+set(KIOKU_DISPLAY_NAME "Kioku" CACHE STRING "Name under the app's icon")
 
 set(DEPS ${CMAKE_SOURCE_DIR}/deps)
 set(PYTHON_XCFRAMEWORK ${DEPS}/python-ios/Python.xcframework)
@@ -56,10 +57,72 @@ set(PROGRAMS_LIB ${CMAKE_SOURCE_DIR}/../build/programs/${NATIVE_TARGET}/lib/libk
 # and the privacy manifest App Store Connect requires (res/PrivacyInfo.xcprivacy)
 set(KIOKU_ASSETS ${CMAKE_SOURCE_DIR}/res/Assets.xcassets)
 set(KIOKU_PRIVACY ${CMAKE_SOURCE_DIR}/res/PrivacyInfo.xcprivacy)
-set_source_files_properties(${KIOKU_ASSETS} ${KIOKU_PRIVACY}
-    PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 
-qt_add_executable(Kioku MACOSX_BUNDLE src/main.mm ${KIOKU_ASSETS} ${KIOKU_PRIVACY})
+if(CMAKE_GENERATOR STREQUAL "Xcode")
+    set(KIOKU_XCODE ON)
+    set_source_files_properties(${KIOKU_ASSETS} ${KIOKU_PRIVACY}
+        PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set(KIOKU_APP_SOURCES ${KIOKU_ASSETS} ${KIOKU_PRIVACY})
+    set(KIOKU_PLIST_LAUNCH_SCREEN
+        "    <key>UILaunchStoryboardName</key>\n    <string>LaunchScreen</string>")
+    set(KIOKU_PLIST_BUILD_KEYS "")
+else()
+    # Ninja (KIOKU_GENERATOR=ninja tools/build.sh): an unsigned app for
+    # sideloading, built without Xcode, so that the build can also run where
+    # there is no Xcode. What Xcode adds is done here instead: the keys it
+    # writes into Info.plist, the app icon as PNGs (res/icons, CFBundleIcons),
+    # a launch screen without a storyboard to compile (UILaunchScreen), the
+    # entry point Qt sets as an Xcode attribute, and the embedded
+    # Python.framework (the POST_BUILD step below).
+    set(KIOKU_XCODE OFF)
+    set(KIOKU_APP_SOURCES)
+    set(QT_NO_SET_DEFAULT_IOS_LAUNCH_SCREEN ON)
+    if(NOT EXISTS /usr/libexec/PlistBuddy)
+        set(QT_NO_SET_PLIST_LOCALIZATIONS ON)
+    endif()
+    set(KIOKU_PLIST_LAUNCH_SCREEN "    <key>UILaunchScreen</key>\n    <dict/>")
+    if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+        message(FATAL_ERROR "Set CMAKE_OSX_DEPLOYMENT_TARGET (17.0, tools/build.sh)")
+    endif()
+    file(WRITE ${CMAKE_BINARY_DIR}/PkgInfo "APPL????")
+    # the SDK's version, for the DT keys Xcode writes: CMAKE_OSX_SYSROOT is
+    # the SDK's path (Linux), or its name (iphoneos) that CMake resolved
+    set(KIOKU_SDK_PATH "${CMAKE_OSX_SYSROOT}")
+    if(NOT EXISTS "${KIOKU_SDK_PATH}/SDKSettings.json")
+        set(KIOKU_SDK_PATH "${_CMAKE_OSX_SYSROOT_PATH}")
+    endif()
+    if(NOT EXISTS "${KIOKU_SDK_PATH}/SDKSettings.json")
+        execute_process(COMMAND xcrun --sdk ${CMAKE_OSX_SYSROOT} --show-sdk-path
+            OUTPUT_VARIABLE KIOKU_SDK_PATH OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    endif()
+    file(READ "${KIOKU_SDK_PATH}/SDKSettings.json" KIOKU_SDK_SETTINGS)
+    string(JSON KIOKU_SDK_VERSION GET "${KIOKU_SDK_SETTINGS}" Version)
+    file(GLOB KIOKU_ICONS ${CMAKE_SOURCE_DIR}/res/icons/*.png)
+    string(CONCAT KIOKU_PLIST_BUILD_KEYS
+        "    <key>CFBundleIcons</key>\n"
+        "    <dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key>\n"
+        "        <array><string>AppIcon60x60</string></array></dict></dict>\n"
+        "    <key>CFBundleIcons~ipad</key>\n"
+        "    <dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key>\n"
+        "        <array><string>AppIcon60x60</string><string>AppIcon76x76</string>"
+        "<string>AppIcon83.5x83.5</string></array></dict></dict>\n"
+        "    <key>CFBundleSupportedPlatforms</key>\n"
+        "    <array><string>iPhoneOS</string></array>\n"
+        "    <key>MinimumOSVersion</key>\n"
+        "    <string>${CMAKE_OSX_DEPLOYMENT_TARGET}</string>\n"
+        "    <key>UIDeviceFamily</key>\n"
+        "    <array><integer>1</integer><integer>2</integer></array>\n"
+        "    <key>UIRequiredDeviceCapabilities</key>\n"
+        "    <array><string>arm64</string></array>\n"
+        "    <key>DTPlatformName</key>\n"
+        "    <string>iphoneos</string>\n"
+        "    <key>DTPlatformVersion</key>\n"
+        "    <string>${KIOKU_SDK_VERSION}</string>\n"
+        "    <key>DTSDKName</key>\n"
+        "    <string>iphoneos${KIOKU_SDK_VERSION}</string>")
+endif()
+
+qt_add_executable(Kioku MACOSX_BUNDLE src/main.mm ${KIOKU_APP_SOURCES})
 target_include_directories(Kioku PRIVATE ${KIOKU_PYTHON_INCLUDE})
 target_compile_definitions(Kioku PRIVATE KIOKU_PYTHON_VERSION="${PYTHON_VERSION}")
 target_link_libraries(Kioku PRIVATE
@@ -103,9 +166,34 @@ set_target_properties(Kioku PROPERTIES
     XCODE_EMBED_FRAMEWORKS_REMOVE_HEADERS_ON_COPY ON
 )
 
-# Copy the Python standard library, Anki and its dependencies into the
-# bundle, turning extension modules into signed frameworks.
-add_custom_command(TARGET Kioku POST_BUILD
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/bundle_python.sh
-            ${PYTHON_SLICE} ${CMAKE_SOURCE_DIR}
-    VERBATIM)
+if(KIOKU_XCODE)
+    # Copy the Python standard library, Anki and its dependencies into the
+    # bundle, turning extension modules into signed frameworks.
+    add_custom_command(TARGET Kioku POST_BUILD
+        COMMAND ${CMAKE_SOURCE_DIR}/tools/bundle_python.sh
+                ${PYTHON_SLICE} ${CMAKE_SOURCE_DIR}
+        VERBATIM)
+else()
+    # Xcode's link settings above (XCODE_ATTRIBUTE_*), as linker flags:
+    # Qt's iOS plugin starts the app (_qt_main_wrapper calls main on its own
+    # stack), unused code is dropped, the embedded frameworks are found
+    target_link_options(Kioku PRIVATE
+        "LINKER:-e,_qt_main_wrapper" "LINKER:-dead_strip"
+        "LINKER:-rpath,@executable_path/Frameworks")
+    # what Xcode copies into the bundle, then the same bundle_python.sh with
+    # the build settings it reads from Xcode's environment
+    set(KIOKU_APP_DIR $<TARGET_BUNDLE_DIR:Kioku>)
+    add_custom_command(TARGET Kioku POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${KIOKU_APP_DIR}/Frameworks
+        COMMAND rsync -a --delete --exclude Headers --exclude PrivateHeaders
+                --exclude Modules ${PYTHON_SLICE}/Python.framework ${KIOKU_APP_DIR}/Frameworks/
+        COMMAND ${CMAKE_COMMAND} -E copy ${KIOKU_ICONS} ${KIOKU_PRIVACY}
+                ${CMAKE_BINARY_DIR}/PkgInfo ${KIOKU_APP_DIR}/
+        COMMAND ${CMAKE_COMMAND} -E env
+                CODESIGNING_FOLDER_PATH=${KIOKU_APP_DIR}
+                PRODUCT_BUNDLE_IDENTIFIER=${KIOKU_BUNDLE_ID}
+                EXECUTABLE_NAME=Kioku PLATFORM_NAME=iphoneos
+                ${CMAKE_SOURCE_DIR}/tools/bundle_python.sh
+                ${PYTHON_SLICE} ${CMAKE_SOURCE_DIR}
+        VERBATIM)
+endif()

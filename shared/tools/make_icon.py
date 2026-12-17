@@ -9,6 +9,10 @@ One geometry (a 100×100 design grid) gives every icon file:
   ios/res/Assets.xcassets/AppIcon.appiconset/icon-1024.png
                                                  iOS app icon (full square, no
                                                  transparency; iOS rounds it)
+  ios/res/icons/AppIcon*.png                     the same, at the sizes iOS
+                                                 shows, for builds without
+                                                 Xcode's asset catalog compiler
+                                                 (Info.plist CFBundleIcons)
   android/package/res/drawable/ic_launcher_foreground.xml
   termux/app/src/main/res/drawable/ic_launcher_foreground.xml
                                                  Android adaptive icon layer,
@@ -142,6 +146,14 @@ if __name__ == "__main__":
     legacy = ROOT / "termux/app/src/main/res/mipmap-xxhdpi/ic_launcher.png"
     png(144).save(legacy)
     print(legacy)
+    # name: points; iOS picks the @2x/@3x file for the screen
+    for name, size in (("AppIcon60x60@2x.png", 120), ("AppIcon60x60@3x.png", 180),
+                       ("AppIcon76x76@2x~ipad.png", 152),
+                       ("AppIcon83.5x83.5@2x~ipad.png", 167)):
+        out = ROOT / "ios/res/icons" / name
+        out.parent.mkdir(parents=True, exist_ok=True)
+        png(size).save(out)
+        print(out)
     for out in (ROOT / "shared/icon/kioku.svg",
                 ROOT / "termux/rootfs-overlay/share/ankidx/theme/kioku.svg"):
         out.write_text(svg())

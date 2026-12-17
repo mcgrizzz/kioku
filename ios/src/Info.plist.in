@@ -12,7 +12,7 @@
     <string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
 
     <key>CFBundleDisplayName</key>
-    <string>${QT_INTERNAL_DOLLAR_VAR}{PRODUCT_NAME}</string>
+    <string>${KIOKU_DISPLAY_NAME}</string>
 
     <key>CFBundleIdentifier</key>
     <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
@@ -27,7 +27,7 @@
     <string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
 
     <key>CFBundleDevelopmentRegion</key>
-    <string>$(DEVELOPMENT_LANGUAGE)</string>
+    <string>en</string>
     <key>CFBundleAllowMixedLocalizations</key>
     <true/>
 
@@ -61,8 +61,9 @@
             <string>checkmark.shield</string>
         </dict>
     </array>
-    <key>UILaunchStoryboardName</key>
-    <string>LaunchScreen</string>
+    <!-- Xcode: Qt's LaunchScreen.storyboard; Ninja: a plain launch screen
+         (CMakeLists.txt) -->
+${KIOKU_PLIST_LAUNCH_SCREEN}
 
     <key>UISupportedInterfaceOrientations</key>
     <array>
@@ -114,5 +115,6 @@
     <!-- HTTPS only (exempt): no export compliance question per upload -->
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
+${KIOKU_PLIST_BUILD_KEYS}
 </dict>
 </plist>

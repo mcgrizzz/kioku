@@ -6,7 +6,10 @@
 #   tools/build.sh                              unsigned; also writes
 #                                               build/Kioku-<version>-unsigned.ipa
 #                                               for sideloading tools to re-sign
+#   KIOKU_GENERATOR=ninja tools/build.sh        unsigned, built with Ninja
+#                                               instead of Xcode (CMakeLists.txt)
 # Env: KIOKU_VERSION, KIOKU_BUILD (default: Anki's version, 1),
+#      KIOKU_BUNDLE_ID, KIOKU_DISPLAY_NAME (Ninja: the name under the icon),
 #      KIOKU_DEV_BUILD=1 (allow the dev command channel; run_device.sh sets it)
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -33,25 +36,45 @@ rsync -a --delete "$ROOT/../build/programs/data/" "$ROOT/build/site/kioku_progra
     tail -30 "$ROOT/build/wheels.log"; exit 1; }
 rsync -a "$ROOT/../build/wheels/ios/site/" "$ROOT/build/site/"
 
-"$ROOT/../shared/tools/cmake_fresh.sh" "$ROOT/build/xcode-dev" "$QT/ios"
-"$QT/ios/bin/qt-cmake" -S "$ROOT" -B "$ROOT/build/xcode-dev" -G Xcode \
-    -DQT_HOST_PATH="$QT/macos" -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 \
-    -DKIOKU_TEAM="$TEAM" -DKIOKU_VERSION="$VERSION" -DKIOKU_BUILD="$BUILD_NUMBER" \
-        -DKIOKU_BUNDLE_ID="${KIOKU_BUNDLE_ID:-io.ankidesk.kioku}" > /dev/null
-
-cd "$ROOT/build/xcode-dev"
-if [ -n "$TEAM" ]; then
-    SIGNING=(-allowProvisioningUpdates)
+if [ "${KIOKU_GENERATOR:-xcode}" = ninja ]; then
+    [ -z "$TEAM" ] || { echo "KIOKU_GENERATOR=ninja builds unsigned only" >&2; exit 1; }
+    "$ROOT/../shared/tools/cmake_fresh.sh" "$ROOT/build/ninja" "$QT/ios"
+    "$QT/ios/bin/qt-cmake" -S "$ROOT" -B "$ROOT/build/ninja" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH="$QT/macos" \
+        -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
+        -DKIOKU_VERSION="$VERSION" -DKIOKU_BUILD="$BUILD_NUMBER" \
+        -DKIOKU_BUNDLE_ID="${KIOKU_BUNDLE_ID:-io.ankidesk.kioku}" \
+        -DKIOKU_DISPLAY_NAME="${KIOKU_DISPLAY_NAME:-Kioku}" > "$ROOT/build/ninja-cmake.log" || {
+        tail -40 "$ROOT/build/ninja-cmake.log"; exit 1; }
+    cmake --build "$ROOT/build/ninja" > "$ROOT/build/ninja.log" 2>&1 || {
+        grep -E 'error:|FAILED|^ld: |ld64.lld: |Undefined' -A3 "$ROOT/build/ninja.log" | head -60
+        exit 1
+    }
+    APP=$(find "$ROOT/build/ninja" -maxdepth 2 -name Kioku.app -type d | head -1)
+    [ -n "$APP" ] || { echo "no Kioku.app in build/ninja" >&2; exit 1; }
 else
-    SIGNING=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=)
+    "$ROOT/../shared/tools/cmake_fresh.sh" "$ROOT/build/xcode-dev" "$QT/ios"
+    "$QT/ios/bin/qt-cmake" -S "$ROOT" -B "$ROOT/build/xcode-dev" -G Xcode \
+        -DQT_HOST_PATH="$QT/macos" -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DKIOKU_TEAM="$TEAM" -DKIOKU_VERSION="$VERSION" -DKIOKU_BUILD="$BUILD_NUMBER" \
+            -DKIOKU_BUNDLE_ID="${KIOKU_BUNDLE_ID:-io.ankidesk.kioku}" > /dev/null
+
+    cd "$ROOT/build/xcode-dev"
+    if [ -n "$TEAM" ]; then
+        SIGNING=(-allowProvisioningUpdates)
+    else
+        SIGNING=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=)
+    fi
+    xcodebuild -project Kioku.xcodeproj -target Kioku -configuration Release \
+        -sdk iphoneos -arch arm64 "${SIGNING[@]}" > "$ROOT/build/xcode-dev.log" 2>&1 || {
+        grep -E 'error:|^ld: |Undefined' "$ROOT/build/xcode-dev.log" | sort -u | head -40
+        exit 1
+    }
+    APP=$ROOT/build/xcode-dev/Release-iphoneos/Kioku.app
 fi
-xcodebuild -project Kioku.xcodeproj -target Kioku -configuration Release \
-    -sdk iphoneos -arch arm64 "${SIGNING[@]}" > "$ROOT/build/xcode-dev.log" 2>&1 || {
-    grep -E 'error:|^ld: |Undefined' "$ROOT/build/xcode-dev.log" | sort -u | head -40
-    exit 1
-}
-APP=$ROOT/build/xcode-dev/Release-iphoneos/Kioku.app
 echo "Built $APP"
+echo "$APP" > "$ROOT/build/app-path"
 
 if [ -z "$TEAM" ]; then
     rm -rf "$ROOT/build/ipa" && mkdir -p "$ROOT/build/ipa/Payload"
