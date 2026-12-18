@@ -56,9 +56,10 @@ def apply() -> None:
     aqt.utils._kioku_fit_tooltip = _fit_tooltip
     aqt.utils.tooltip.__code__ = _tooltip.__code__
 
-    from . import prefs
+    from . import ankiconnect, backups, prefs
 
     prefs.install()
+    backups.install()
     _patch_app()
     _patch_audio()
     _patch_profile_saving()
@@ -69,12 +70,17 @@ def apply() -> None:
     _patch_full_screen()
     _patch_screen_edges()
     _patch_hide_bars()
+    _patch_ankidroid_functions()
+    _patch_review_redraw()
     _patch_menu_row_property()
     _patch_native_menu_bar()
     _patch_main_view_width()
     _patch_splitters()
     _patch_docks()
     _patch_update_check()
+    _patch_timers()
+    ankiconnect.install()
+    _patch_type_answer()
     _patch_page_html()
     _patch_editor_media()
     _patch_combo_popup()
@@ -119,7 +125,7 @@ def _current_window():  # type: ignore[no-untyped-def]
 def _get_file(parent, title, cb, filter="*", dir=None, key=None, multi=False):  # type: ignore[no-untyped-def]
     import kioku_platform
 
-    paths = kioku_platform.pick_files(filter, multi)
+    paths = kioku_platform.pick_files(filter, multi, key)
     if not paths:
         return None
     result = paths if multi else paths[0]
@@ -176,21 +182,54 @@ def _patch_app() -> None:
     packs.install()
     if sys.platform == "android":
         ankidroid.install()
+        import kioku_platform
+
+        # a file picked for an import while Kioku restarted (issue #38)
+        kioku_platform.files.resume_pending_import()
     if sys.platform in ("android", "ios"):
         ankiwebsync.install()
     original_init = aqt.AnkiApp.__init__
 
-    def init(self, argv):  # type: ignore[no-untyped-def]
-        original_init(self, argv)
+    def init(self, argv, *args, **kwargs):  # type: ignore[no-untyped-def]
+        # Anki 26.11 passes force_safemode too
+        original_init(self, argv, *args, **kwargs)
         _fix_highlighted_text(self)
         _install_fonts()
         windows.install(self)
         _install_done_bar(self)
+        if sys.platform == "ios":
+            _repaint_after_return(self)
         mediaserver.install()
         syncserver.install()
         devtools.install()
 
     aqt.AnkiApp.__init__ = init
+
+
+def _repaint_windows() -> None:
+    from aqt.qt import QApplication
+
+    for window in QApplication.topLevelWidgets():
+        if window.isVisible():
+            window.repaint()
+
+
+def _repaint_after_return(app) -> None:  # type: ignore[no-untyped-def]
+    """iOS: repaint the windows once Kioku is active again after a return to
+    the foreground. On the return Qt redraws each native window while the
+    app is not active yet; iOS then stamps the frames of the child windows'
+    Metal layers with a relative time the system compositor never shows,
+    and it keeps checking them at the display's full refresh rate for as
+    long as Kioku stays in front (5-7% of a core against under 1%). A new
+    frame in each window once the app is active ends that; a repaint of
+    the top-level windows draws all of them and takes a few milliseconds."""
+    from aqt.qt import Qt
+
+    def on_state(state: Qt.ApplicationState) -> None:
+        if state == Qt.ApplicationState.ApplicationActive:
+            _repaint_windows()
+
+    app.applicationStateChanged.connect(on_state)
 
 
 def _install_fonts() -> None:
@@ -263,8 +302,9 @@ def _patch_profile_saving() -> None:
 
     original_init = aqt.AnkiApp.__init__
 
-    def init(self, argv):  # type: ignore[no-untyped-def]
-        original_init(self, argv)
+    def init(self, argv, *args, **kwargs):  # type: ignore[no-untyped-def]
+        # Anki 26.11 passes force_safemode too
+        original_init(self, argv, *args, **kwargs)
 
         def on_state(state: Qt.ApplicationState) -> None:
             if state != Qt.ApplicationState.ApplicationActive and aqt.mw is not None:
@@ -333,13 +373,45 @@ def _patch_bar_heights() -> None:
     When that measurement runs while the page is still loading (seen at
     start-up while an add-on's dialog was open), it comes back empty; Anki
     then only resets the main screen, and the top bar stayed half the
-    screen tall. Measure again until the bar has a fixed height."""
+    screen tall. Measure again until the bar has a fixed height.
+
+    A measurement taken too early can also be far too tall (GitHub issue
+    #40: the bottom bar read 1014 points on an 844-point screen at launch,
+    which grew the main window past the screen and left the card no room
+    until a rotation). A bar taller than half the screen is such a
+    measurement: keep the bar's height and measure again."""
     import aqt.toolbar  # noqa: F401  (its web views override adjustHeightToFit)
-    from aqt.qt import QTimer, QWIDGETSIZE_MAX, sip
+    from aqt.qt import QApplication, QTimer, QWIDGETSIZE_MAX, sip
+    from aqt.toolbar import BottomWebView, ToolbarWebView
     from aqt.webview import AnkiWebView
 
     def unsized(web: AnkiWebView) -> bool:
         return not sip.isdeleted(web) and web.maximumHeight() >= QWIDGETSIZE_MAX
+
+    def implausible(web: AnkiWebView, height: int) -> bool:
+        if not isinstance(web, ToolbarWebView):
+            return False
+        screen = web.screen() or QApplication.primaryScreen()
+        limit = screen.geometry().height() // 2 if screen is not None else 0
+        return limit > 0 and height > limit
+
+    def remeasure(web: AnkiWebView, height: int) -> None:
+        tries = getattr(web, "_kioku_stale_tries", 0)
+        if tries >= 10:
+            logger.warning("%s keeps measuring %d px tall", type(web).__name__, height)
+            return
+        web._kioku_stale_tries = tries + 1
+        logger.info("ignoring a %d px tall %s, measuring again", height, type(web).__name__)
+        # the bar's own method: the top and bottom bars clear the min-height
+        # Anki gives their page (the main screen's height) before measuring
+        QTimer.singleShot(300, lambda: None if sip.isdeleted(web) else web.adjustHeightToFit())
+
+    def sane(web: AnkiWebView, height: int) -> bool:
+        if implausible(web, height):
+            remeasure(web, height)
+            return False
+        web._kioku_stale_tries = 0
+        return True
 
     def retry(web: AnkiWebView) -> None:
         tries = getattr(web, "_kioku_height_tries", 0)
@@ -383,9 +455,21 @@ def _patch_bar_heights() -> None:
         if qvar is None:
             QTimer.singleShot(300, lambda: retry(self))
             return
+        if not sane(self, int(qvar)):
+            return
         original_on_height(self, qvar)
 
     AnkiWebView._onHeight = on_height
+
+    # the bottom bar measures itself when it comes back during review
+    original_animate = BottomWebView.animate_height
+
+    def animate_height(self, height: int) -> None:  # type: ignore[no-untyped-def]
+        if not sane(self, int(height)):
+            return
+        original_animate(self, height)
+
+    BottomWebView.animate_height = animate_height
 
 
 def _patch_review_menu() -> None:
@@ -494,6 +578,18 @@ def _patch_hide_bars() -> None:
     from . import hidebars
 
     hidebars.apply()
+
+
+def _patch_ankidroid_functions() -> None:
+    from . import ankidroidjs
+
+    ankidroidjs.apply()
+
+
+def _patch_review_redraw() -> None:
+    from . import reviewredraw
+
+    reviewredraw.apply()
 
 
 MENU_ROW_KEY = "kioku_menu_row"
@@ -880,6 +976,46 @@ def _patch_docks() -> None:
     from . import maindocks
 
     maindocks.install()
+
+
+def _patch_timers() -> None:
+    """Anki wakes Python every second so that Ctrl+C and SIGTERM reach it
+    without delay. Nobody sends those to a phone app (iOS and Android end it
+    with SIGKILL), so the timer only wakes the app for nothing: stop it."""
+    from aqt.main import AnkiQt
+    from aqt.qt import QTimer
+
+    setup_timers = AnkiQt.setup_timers
+
+    def without_signal_timer(self) -> None:  # type: ignore[no-untyped-def]
+        before = set(map(id, self.findChildren(QTimer)))
+        setup_timers(self)
+        for timer in self.findChildren(QTimer):
+            if (
+                id(timer) not in before
+                and timer.interval() == 1000
+                and not timer.isSingleShot()
+            ):
+                timer.stop()
+
+    AnkiQt.setup_timers = without_signal_timer
+
+
+def _patch_type_answer() -> None:
+    """Android's WebView gives a one-line field the keyboard action "Next"
+    when something focusable follows it in the page, and the keyboard's
+    Enter key then moves the focus instead of sending Enter: the typed answer
+    was never checked (issue #37). Ask for "Go", which sends Enter."""
+    from aqt.reviewer import Reviewer
+
+    question_filter = Reviewer.typeAnsQuestionFilter
+
+    def with_enter_key(self, buf: str) -> str:  # type: ignore[no-untyped-def]
+        return question_filter(self, buf).replace(
+            "<input type=text id=typeans ", "<input type=text id=typeans enterkeyhint=go ", 1
+        )
+
+    Reviewer.typeAnsQuestionFilter = with_enter_key
 
 
 def _patch_page_html() -> None:

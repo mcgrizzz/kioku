@@ -423,17 +423,37 @@ def _available() -> QRect:
     return avail
 
 
-def _above_keyboard(avail: QRect) -> QRect:
-    """The part of the screen the on-screen keyboard leaves free."""
+def _platform_keyboard() -> tuple[float, float, float, float] | None:
+    import kioku_platform
+
+    frame = getattr(kioku_platform, "keyboard_frame", None)
+    return frame() if frame is not None else None
+
+
+def _keyboard_rect() -> QRectF | None:
+    """The on-screen keyboard in screen coordinates, None while hidden. On
+    iOS from UIKit (kioku_platform.keyboard_frame): Qt's rectangle stays
+    empty while a page's field has the keyboard."""
+    if sys.platform == "ios":
+        frame = _platform_keyboard()
+        return QRectF(*frame) if frame is not None else None
     im = QGuiApplication.inputMethod()
     kbd = im.keyboardRectangle() if im is not None and im.isVisible() else None
     if kbd is None or kbd.isEmpty():
-        return avail
+        return None
     screen = QGuiApplication.primaryScreen()
     if sys.platform == "android" and screen is not None:
         # Android reports it in device pixels
         ratio = screen.devicePixelRatio()
         kbd = QRectF(kbd.topLeft() / ratio, kbd.size() / ratio)
+    return kbd
+
+
+def _above_keyboard(avail: QRect) -> QRect:
+    """The part of the screen the on-screen keyboard leaves free."""
+    kbd = _keyboard_rect()
+    if kbd is None or kbd.isEmpty():
+        return avail
     top = int(kbd.top())
     # a floating keyboard covers only part of the width; leave cards alone
     if kbd.width() >= avail.width() * 0.9 and avail.top() < top < avail.bottom():
@@ -446,8 +466,19 @@ def keyboard_overlap(w: QWidget) -> int:
     puts it into the window's safe area only for a moment (its insets come
     from the activity's adjustResize, then go back), so the Add window's
     buttons and tags ended up under the keyboard, after being laid out
-    above it and back. (iOS keeps its own handling.)"""
-    if sys.platform != "android":
+    above it and back.
+
+    iOS: the Add, Edit and Browse windows' editor stayed under the keyboard,
+    and WebKit scrolled the whole page to show the caret, the editor's
+    toolbar off the top with it (TestFlight feedback). With the window's
+    contents above the keyboard, only the fields scroll. The main window
+    keeps WebKit's own handling there (the reviewer's typing box)."""
+    if sys.platform == "ios":
+        import aqt
+
+        if w is getattr(aqt, "mw", None):
+            return 0
+    elif sys.platform != "android":
         return 0
     avail = _available()
     free = _above_keyboard(avail)
@@ -497,6 +528,12 @@ def _fill_main() -> None:
     if mw.isFullScreen():
         return
     _fill(mw, _available())
+
+
+def _message_box_limit(screen: int) -> int:
+    """The widest QMessageBox makes itself on a screen this wide
+    (QMessageBoxPrivate::updateSize)."""
+    return screen if screen <= 1024 else min(screen - 480, 1000)
 
 
 def _center(w: QWidget, size: QSize, avail: QRect) -> None:
@@ -644,6 +681,12 @@ class WindowManager(QObject):
             for changed in (im.keyboardRectangleChanged, im.visibleChanged):
                 changed.connect(self._recenter_cards)
                 changed.connect(self._relayout_windows)
+        if sys.platform == "ios":
+            import kioku_platform
+
+            watch = getattr(kioku_platform, "watch_keyboard", None)
+            if watch is not None:
+                watch(self._keyboard_changed)
 
     def eventFilter(self, obj: QObject | None, evt: QEvent | None) -> bool:
         if evt is None or not isinstance(obj, QWidget):
@@ -752,9 +795,7 @@ class WindowManager(QObject):
             handle = w.windowHandle()
             if handle is not None and hasattr(handle, "safeAreaMarginsChanged"):
                 # a rotation can change the safe area after the resize
-                handle.safeAreaMarginsChanged.connect(
-                    lambda _m, w=w: None if sip.isdeleted(w) else self._layout(w)
-                )
+                handle.safeAreaMarginsChanged.connect(lambda _m, w=w: self._layout_later(w))
         if self._bar(w) is None and not _option(w, HIDE_TITLE_BAR):
             bar = TitleBar(w)
             bar.show()
@@ -798,6 +839,18 @@ class WindowManager(QObject):
             # zeros once it is no longer edge to edge
             _publish_safe_area(w)
 
+    def _layout_later(self, w: QWidget) -> None:
+        """After a safe area change. iOS also reports one while Qt creates
+        the window's native view again (UIKit adds it to the screen); a
+        layout then raises the title bar, whose creation makes Qt create
+        the window once more, which reports the safe area again: an endless
+        recursion that crashed Kioku (stack overflow, TestFlight 0.2.12)."""
+        QTimer.singleShot(0, lambda: None if sip.isdeleted(w) else self._layout(w))
+
+    def _keyboard_changed(self) -> None:
+        self._recenter_cards()
+        self._relayout_windows()
+
     def _relayout_windows(self) -> None:
         for w in QApplication.topLevelWidgets():
             if w.isVisible() and w.property(OWN_MARGINS) is not None:
@@ -812,11 +865,16 @@ class WindowManager(QObject):
         """QMessageBox sizes itself when shown and wraps its text at half
         the screen's width (a desktop rule), so long texts (the sync
         conflict) ran off the bottom. Widen the text label to the screen;
-        the box then computes the height the wrapped text needs."""
+        the box then computes the height the wrapped text needs. On
+        screens wider than 1024 points Qt keeps the box to the screen's
+        width less 480 (600 on a landscape iPad 9th generation), so the
+        label stays within that or its text runs past the box's edge."""
         label = box.findChild(QLabel, "qt_msgbox_label")
         if label is not None:
             extra = box.width() - label.width()
-            label.setMinimumWidth(max(0, avail.width() - 2 * CARD_MARGIN - extra))
+            limit = _message_box_limit(box.screen().availableGeometry().width())
+            width = min(avail.width() - 2 * CARD_MARGIN, limit)
+            label.setMinimumWidth(max(0, width - extra))
             box.setText(box.text())  # makes QMessageBox recompute its size
         height = min(box.height(), avail.height() - 2 * CARD_MARGIN)
         _center(box, QSize(box.width(), height), avail)
