@@ -509,6 +509,40 @@ def t_editor_caret():
     return "caret and a backward selection kept"
 
 
+def t_editor_keyboard_toolbar():
+    """TestFlight (iPhone): typing in a field, the editor's toolbar went off
+    the top of the screen. The web view stayed under the keyboard (Qt's
+    keyboard rectangle is empty while a page's field has it) and WebKit
+    scrolled the whole page to show the caret. The window's contents now
+    end at the keyboard (windows.keyboard_overlap with UIKit's frame), so
+    only the fields scroll."""
+    if sys.platform != "ios":
+        raise Skip(sys.platform)
+    import kioku_platform
+    from kioku_platform.webview import prop
+
+    win, web, chooser, first_notetype = yield from open_editor()
+    try:
+        native = web.page()._web
+        yield Until(native.typing_focus, 10, "a field takes typing")
+        yield Until(lambda: kioku_platform.keyboard_frame() is not None, 5, "on-screen keyboard")
+        for i in range(30):
+            native.type_text(f"kioku line {i}\n")
+        yield 1
+        top = kioku_platform.keyboard_frame()[1]
+        offset = prop(prop(native.webview, "scrollView"), "contentOffset").y
+        toolbar = yield Js(web, "document.querySelector('.editor-toolbar').getBoundingClientRect().top")
+        bottom = web.mapToGlobal(web.rect().bottomLeft()).y()
+    finally:
+        yield kt(web, "away()")
+        yield 0.5
+        yield from close_editor(win, web, chooser, first_notetype)
+    check(offset == 0 and (toolbar or 0) >= 0,
+          f"page scrolled {offset} pt, toolbar at y {toolbar}")
+    check(bottom <= top + 1, f"editor ends at y {bottom}, keyboard starts at {top:.0f}")
+    return f"toolbar at {toolbar}, editor ends {bottom}, keyboard at {top:.0f}"
+
+
 def t_bottom_buttons():
     """TestFlight (iPhone SE): the deck list's bottom bar buttons (Get
     Shared, Create Deck, Import File) were desktop-sized, 32px tall with
@@ -809,6 +843,121 @@ def t_review_focus():
         col().remove_notes(nids)
         col().decks.remove([sub])
     return "the next card's typing box has the keyboard focus"
+
+
+def t_bar_heights():
+    """Issue #40: at launch the bottom bar measured its page 1014 points tall
+    on an 844-point screen; Anki made that its height, which grew the main
+    window past the screen and left the card no room until a rotation. A
+    bar taller than half the screen keeps its height and measures again."""
+    mw.moveToState("deckBrowser")
+    yield Until(lambda: mw.state == "deckBrowser", 10, "deck list")
+    bar = mw.bottomWeb
+    yield Until(lambda: bar.maximumHeight() < 16777215, 10, "the bottom bar sized")
+    yield 1
+    before, window = bar.height(), mw.height()
+    screen = bar.screen().geometry().height()
+    stale = screen + 170
+    bar._onHeight(stale)
+    bar.animate_height(stale)
+    yield 0.5
+    check(bar.height() == before and mw.height() == window,
+          f"a {stale}px measurement: bar {before} -> {bar.height()},"
+          f" window {window} -> {mw.height()} (screen {screen})")
+    # the bar measures again and keeps its real height
+    yield 1.5
+    check(bar.height() == before and bar.maximumHeight() == before,
+          f"after measuring again: bar {bar.height()} (max {bar.maximumHeight()}), was {before}")
+    return f"a {stale}px bar ignored, bar stays {before}px, window {window}px"
+
+
+def t_review_edit():
+    """Issue #41: with the answer shown, every change in the Edit window
+    redrew the card behind it and played its audio again. The card is now
+    redrawn once, when the Edit window closes."""
+    from aqt.reviewer import Reviewer
+    from aqt.utils import current_window
+
+    sub = col().decks.id(f"{DECK}::Edit")
+    note = col().new_note(col().models.by_name("Basic"))
+    note["Front"], note["Back"] = "kioku edit", "kioku edit answer"
+    note.tags = [TAG]
+    col().add_note(note, sub)
+    reviewer = mw.reviewer
+    redraws = []
+
+    def redraw() -> None:
+        redraws.append(reviewer.state)
+        Reviewer._redraw_current_card(reviewer)
+
+    def editors():
+        return windows_of("EditCurrent") or windows_of("NewEditCurrent")
+
+    try:
+        # an add-on's window from start-up (AnkiHub's login) would cover the
+        # review screen
+        close_extra_windows()
+        yield 0.5
+        col().decks.select(sub)
+        mw.moveToState("review")
+        yield Until(lambda: mw.state == "review" and mw.reviewer.card is not None
+                    and mw.reviewer.card.nid == note.id, 15, "the card")
+        reviewer._showAnswer()
+        yield Until(lambda: reviewer.state == "answer", 10, "answer shown")
+        reviewer._redraw_current_card = redraw
+        mw.onEditCurrent()
+        yield Until(editors, 15, "Edit window")
+        win = editors()[0]
+        # the note loaded in the page (its load would undo edits made sooner)
+        loaded = None
+        for _ in range(40):
+            if ((yield Js(win.editor.web, EDITOR_JS)) or 0) >= 2:
+                loaded = yield kt(win.editor.web, "field().textContent")
+                if loaded == "kioku edit":
+                    break
+            yield 0.5
+        check(loaded == "kioku edit", f"the Edit window shows {loaded!r}")
+        yield 0.5
+        for i in range(3):  # type into the first field; the page saves it
+            yield kt(win.editor.web, f"set('kioku edited {i}')")
+            for _ in range(40):
+                if col().get_note(note.id)["Front"] == f"kioku edited {i}":
+                    break
+                yield 0.25
+            check(col().get_note(note.id)["Front"] == f"kioku edited {i}",
+                  f"edit {i} not saved: {col().get_note(note.id)['Front']!r}")
+            yield 0.5
+        focused = current_window() is mw
+        check(not redraws, f"card redrawn {len(redraws)} times while editing"
+              f" (main window taken as focused: {focused})")
+        close_window(win)
+        yield Until(lambda: not editors(), 10, "Edit window closed")
+        for _ in range(40):
+            if redraws:
+                break
+            yield 0.25
+        if not redraws:
+            from kioku.reviewredraw import covering_window
+            cover = covering_window(mw)
+            check(False, f"no redraw after the Edit window closed: refresh"
+                  f" {reviewer._refresh_needed}, state {mw.state}/{reviewer.state},"
+                  f" covered by {type(cover).__name__ if cover else None}")
+        text = None
+        for _ in range(20):
+            text = yield qa_text(mw.web)
+            if text and "kioku edited 2" in text:
+                break
+            yield 0.5
+        check(bool(text) and "kioku edited 2" in text, f"the card shows {text!r:.80}")
+        yield 1
+        check(redraws == ["answer"], f"redraws after closing: {redraws}")
+    finally:
+        reviewer.__dict__.pop("_redraw_current_card", None)
+        close_extra_windows()
+        mw.moveToState("deckBrowser")
+        col().remove_notes([note.id])
+        col().decks.remove([sub])
+    return f"no redraw during 3 edits (main window taken as focused: {focused}), one after closing"
 
 
 def t_review_keys():
@@ -1366,6 +1515,31 @@ def t_import_window():
     return f"buttons: {', '.join(buttons[:4])}"
 
 
+def t_import_resume():
+    """Android: a file picked for an import while Kioku restarted (Android
+    destroyed its activity behind the picker) opens the import screen at the
+    next start (issue #38)."""
+    if sys.platform != "android":
+        raise Skip(sys.platform)
+    from kioku_platform import files
+
+    path = os.path.join(WORK, "kioku-resume.csv")
+    with open(path, "w", encoding="utf8") as f:
+        f.write("#separator:Comma\nkioku resume one,resume back\n")
+    with open(files.PENDING_PICK, "w", encoding="utf8") as f:
+        json.dump({"paths": [path], "key": "import", "time": int(time.time())}, f)
+    check(files.resume_import(), "the pending pick was not resumed")
+    check(not os.path.exists(files.PENDING_PICK), "pending-pick.json left behind")
+    yield Until(lambda: windows_of("ImportDialog"), 15, "Import window")
+    close_extra_windows()
+    # a pick for anything else than an import is dropped
+    with open(files.PENDING_PICK, "w", encoding="utf8") as f:
+        json.dump({"paths": [path], "key": "addons", "time": int(time.time())}, f)
+    check(not files.resume_import(), "a pick for add-ons was resumed as an import")
+    check(not os.path.exists(files.PENDING_PICK), "pending-pick.json left behind")
+    return "import screen opened"
+
+
 def t_check_database():
     notes, cards = len(test_note_ids()), len(col().find_cards(f"tag:{TAG}"))
     box = in_thread(lambda: col().fix_integrity())
@@ -1843,6 +2017,7 @@ TESTS = [
     ("add-window", t_add_window),
     ("editor-formatting", t_editor_formatting),
     ("editor-caret", t_editor_caret),
+    ("editor-keyboard-toolbar", t_editor_keyboard_toolbar),
     ("deck-list", t_deck_browser),
     ("page-zoom", t_page_zoom),
     ("bottom-buttons", t_bottom_buttons),
@@ -1853,6 +2028,8 @@ TESTS = [
     ("review", t_review),
     ("undo", t_undo),
     ("review-focus", t_review_focus),
+    ("review-edit", t_review_edit),
+    ("bar-heights", t_bar_heights),
     ("card-keys", t_card_keys),
     ("review-keys", t_review_keys),
     ("gamepad", t_gamepad),
@@ -1866,6 +2043,7 @@ TESTS = [
     ("import-apkg", t_import_apkg),
     ("import-csv", t_import_csv),
     ("import-window", t_import_window),
+    ("import-resume", t_import_resume),
     ("check-database", t_check_database),
     ("check-media", t_check_media),
     ("sync-server", t_sync_server),
