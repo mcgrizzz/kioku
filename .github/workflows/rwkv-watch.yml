@@ -1,18 +1,17 @@
 # Watches https://github.com/JSchoreels/anki/releases and builds each new
-# release for iOS (the rwkv branch's "iOS TestFlight (fork)" workflow, which
+# release for iOS (main's "iOS TestFlight (fork)" workflow, which
 # publishes the .ipa to the rwkv-latest release and the install page).
 #
 # - Same Anki base (26.11b1+fsrs7.build.124 after ...build.123): moves
-#   ANKI_REF and ANKI_RELEASE in shared/versions.env on rwkv, pushes, and
+#   ANKI_REF and ANKI_RELEASE in shared/versions.env on main, pushes, and
 #   starts the build there.
 # - New Anki base (26.11+fsrs7... after 26.11b1+fsrs7...): Python, Qt, PyQt6
 #   and package pins can move and patches may need work, so it pushes a
 #   branch rwkv-watch/<tag> with the pins updated (shared/tools/anki_pins.py),
-#   builds it without publishing and opens a pull request into rwkv (if
+#   builds it without publishing and opens a pull request into main (if
 #   Actions may create pull requests here). Merging it publishes.
 #
-# Only full releases: GitHub's "latest" skips pre-releases and drafts. Runs
-# from main because GitHub schedules workflows of the default branch only.
+# Only full releases: GitHub's "latest" skips pre-releases and drafts.
 name: RWKV release watch
 
 on:
@@ -36,7 +35,7 @@ concurrency:
 
 env:
   FORK: JSchoreels/anki
-  BRANCH: rwkv
+  BRANCH: main
 
 jobs:
   watch:
@@ -124,7 +123,7 @@ jobs:
             shared/requirements.in -o shared/requirements.txt
           git diff --stat
 
-      - name: Push to rwkv and build
+      - name: Push to main and build
         if: steps.release.outputs.action == 'bump'
         env:
           GH_TOKEN: ${{ github.token }}

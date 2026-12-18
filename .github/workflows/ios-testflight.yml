@@ -16,8 +16,8 @@
 #             Admin role so that Xcode can sign in the cloud
 #   variable  KIOKU_BUNDLE_ID                         e.g. com.yourname.kioku
 #
-# A push to the rwkv branch builds the unsigned .ipa (no secrets needed).
-# rwkv-watch.yml (on main) starts it when JSchoreels/anki publishes a release.
+# A push to main builds the unsigned .ipa (no secrets needed).
+# rwkv-watch.yml starts it when JSchoreels/anki publishes a release.
 #
 # Run by hand with generator "ninja", it builds without Xcode
 # (KIOKU_GENERATOR=ninja, ios/CMakeLists.txt) as "Kioku Ninja", a separate
@@ -35,7 +35,7 @@ name: iOS TestFlight (fork)
 
 on:
   push:
-    branches: [rwkv]
+    branches: [main]
     paths: ["ios/**", "shared/**", ".github/workflows/ios-testflight.yml"]
   workflow_dispatch:
     inputs:
@@ -321,7 +321,7 @@ jobs:
       # hands to LiveContainer (livecontainer://install?url=...)
       - name: Publish to the rwkv-latest prerelease
         # builds of other branches (rwkv-watch's pull requests) stay artifacts
-        if: ${{ !inputs.upload && github.ref == 'refs/heads/rwkv' && env.KIOKU_GENERATOR == 'xcode' }}
+        if: ${{ !inputs.upload && github.ref == 'refs/heads/main' && env.KIOKU_GENERATOR == 'xcode' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

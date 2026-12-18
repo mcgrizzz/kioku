@@ -27,7 +27,7 @@
   each new build then shows up there as an update.</sub><br>
   <a href="https://github.com/mcgrizzz/kioku/releases/tag/rwkv-latest">Latest build</a> ·
   <a href="https://github.com/mcgrizzz/kioku/actions/workflows/ios-testflight.yml">Build runs</a> ·
-  <a href="https://github.com/mcgrizzz/kioku/tree/rwkv">Source (<code>rwkv</code> branch)</a>
+  <a href="https://github.com/mcgrizzz/kioku">Source</a>
 </p>
 
 ---
