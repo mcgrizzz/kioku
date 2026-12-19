@@ -59,56 +59,40 @@
 <body>
 <main>
   <h1>Kioku Linux</h1>
-  <p class="sub">Kioku RWKV (FSRS-7, RWKV) built on Linux instead of a Mac. A test channel:
-    it installs next to Kioku RWKV as a separate app with its own data.</p>
+  <p class="sub">Test builds of Kioku RWKV for iOS 17 and later, compiled on Linux.
+    Kioku Linux installs alongside Kioku RWKV and keeps its own data.</p>
 
-  <a id="src-lc" class="btn primary" href="#">Add to LiveContainer</a>
-  <a id="src-ss" class="btn secondary" href="#">Add to SideStore</a>
-  <a id="src-as" class="btn secondary" href="#">Add to AltStore</a>
-  <a id="ipa" class="btn secondary" href="#">Download .ipa</a>
+  <a id="src-lc" class="btn primary" href="livecontainer://source?url=https%3A%2F%2Fgithub.com%2Fmcgrizzz%2Fkioku-rwkv%2Freleases%2Fdownload%2Flinux-latest%2Fapps.json">Add to LiveContainer</a>
+  <a id="src-ss" class="btn secondary" href="sidestore://source?url=https%3A%2F%2Fgithub.com%2Fmcgrizzz%2Fkioku-rwkv%2Freleases%2Fdownload%2Flinux-latest%2Fapps.json">Add to SideStore</a>
+  <a id="src-as" class="btn secondary" href="altstore://source?url=https%3A%2F%2Fgithub.com%2Fmcgrizzz%2Fkioku-rwkv%2Freleases%2Fdownload%2Flinux-latest%2Fapps.json">Add to AltStore</a>
+  <a id="ipa" class="btn secondary" href="https://github.com/mcgrizzz/kioku-rwkv/releases/download/linux-latest/Kioku-Linux.ipa">Download IPA</a>
 
   <dl class="card" id="info">
     <dt>Latest build</dt><dd id="build">Checking…</dd>
   </dl>
 
-  <div class="copy"><code id="src-url"></code><button id="copy" type="button">Copy</button></div>
+  <div class="copy"><code id="src-url">https://github.com/mcgrizzz/kioku-rwkv/releases/download/linux-latest/apps.json</code><button id="copy" type="button">Copy</button></div>
 
   <p class="note">
-    Each Add button adds this page's source to the app, which then lists Kioku Linux and
-    offers every new Linux build as an update. LiveContainer needs version 3.7 or later.
-    Or paste the address above under Sources. The .ipa is unsigned: your sideloading app
-    signs it.
+    Choose your app above or paste the address into Sources to receive Linux updates.
+    LiveContainer requires version 3.7 or later. For a one-time install, download the IPA
+    and sign it with your sideloading app.
   </p>
 </main>
 <script>
-  // owner.github.io/repo/ → owner/repo
-  const owner = location.hostname.endsWith(".github.io")
-    ? location.hostname.split(".")[0] : "mcgrizzz";
-  const repo = location.pathname.split("/").filter(Boolean)[0] || "kioku";
-  const tag = "linux-latest";
+  const source = document.getElementById("src-url").textContent;
   const ipaName = "Kioku-Linux.ipa";
-
-  // AltStore-format source, rebuilt with each Linux build (ios/tools/altsource.py)
-  const release = `https://github.com/${owner}/${repo}/releases/download/${tag}`;
-  const source = `${release}/apps.json`;
-  document.getElementById("ipa").href = `${release}/${ipaName}`;
-  const add = scheme => `${scheme}://source?url=` + encodeURIComponent(source);
-  // LiveContainer 3.7's notes say livecontainer://sources; its code handles "source"
-  document.getElementById("src-lc").href = add("livecontainer");
-  document.getElementById("src-ss").href = add("sidestore");
-  document.getElementById("src-as").href = add("altstore");
-  document.getElementById("src-url").textContent = source;
   const copy = document.getElementById("copy");
   copy.onclick = () => navigator.clipboard.writeText(source).then(() => {
     copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1500);
   });
 
   const build = document.getElementById("build");
-  fetch(`https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}`)
+  fetch("https://api.github.com/repos/mcgrizzz/kioku-rwkv/releases/tags/linux-latest")
     .then(r => r.ok ? r.json() : Promise.reject(r.status))
     .then(rel => {
       const asset = (rel.assets || []).find(a => a.name === ipaName);
-      if (!asset) { build.textContent = "No build published yet."; return; }
+      if (!asset) { build.textContent = "Build details unavailable. You can still use the links above."; return; }
       const when = new Date(asset.updated_at).toLocaleString();
       const mb = (asset.size / 1e6).toFixed(0);
       build.textContent = `${when} · ${mb} MB`;
@@ -119,7 +103,7 @@
         document.getElementById("info").append(dt, dd);
       }
     })
-    .catch(() => { build.textContent = "No build published yet."; });
+    .catch(() => { build.textContent = "Build details unavailable. You can still use the links above."; });
 </script>
 </body>
 </html>
