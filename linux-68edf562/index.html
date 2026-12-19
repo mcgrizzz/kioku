@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<!-- unlisted: nothing links here; keep it out of search results -->
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Install Kioku Linux</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --fg: #1d1c1a; --muted: #6b6862; --card: #ffffff;
+    --line: #e3e0da; --accent: #2557d6; --accent-fg: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141413; --fg: #edebe6; --muted: #9a968e; --card: #1e1d1b;
+      --line: #2e2c29; --accent: #5b8cff; --accent-fg: #0b0b0a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 17px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+  }
+  main { max-width: 440px; margin: 0 auto; }
+  h1 { font-size: 28px; letter-spacing: -0.02em; margin: 8px 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .btn {
+    display: block; width: 100%; text-align: center; text-decoration: none;
+    padding: 16px; border-radius: 14px; font-weight: 600; font-size: 18px;
+    margin-bottom: 12px;
+  }
+  .primary { background: var(--accent); color: var(--accent-fg); }
+  .secondary { background: var(--card); color: var(--fg); border: 1px solid var(--line); }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px 16px; margin-top: 20px; font-size: 15px;
+  }
+  .card dt { color: var(--muted); font-size: 13px; }
+  .card dd { margin: 0 0 8px; overflow-wrap: anywhere; }
+  .card dd:last-child { margin-bottom: 0; }
+  .note { color: var(--muted); font-size: 14px; margin-top: 20px; }
+  a { color: var(--accent); }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .copy {
+    display: flex; gap: 8px; align-items: center; margin-top: 12px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px;
+  }
+  .copy code { flex: 1; overflow-wrap: anywhere; }
+  .copy button {
+    font: inherit; font-size: 15px; font-weight: 600; color: var(--accent);
+    background: none; border: 0; padding: 4px 6px; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Kioku Linux</h1>
+  <p class="sub">Kioku RWKV (FSRS-7, RWKV) built on Linux instead of a Mac. A test channel:
+    it installs next to Kioku RWKV as a separate app with its own data.</p>
+
+  <a id="src-lc" class="btn primary" href="#">Add to LiveContainer</a>
+  <a id="src-ss" class="btn secondary" href="#">Add to SideStore</a>
+  <a id="src-as" class="btn secondary" href="#">Add to AltStore</a>
+  <a id="ipa" class="btn secondary" href="#">Download .ipa</a>
+
+  <dl class="card" id="info">
+    <dt>Latest build</dt><dd id="build">Checking…</dd>
+  </dl>
+
+  <div class="copy"><code id="src-url"></code><button id="copy" type="button">Copy</button></div>
+
+  <p class="note">
+    Each Add button adds this page's source to the app, which then lists Kioku Linux and
+    offers every new Linux build as an update. LiveContainer needs version 3.7 or later.
+    Or paste the address above under Sources. The .ipa is unsigned: your sideloading app
+    signs it.
+  </p>
+</main>
+<script>
+  // owner.github.io/repo/ → owner/repo
+  const owner = location.hostname.endsWith(".github.io")
+    ? location.hostname.split(".")[0] : "mcgrizzz";
+  const repo = location.pathname.split("/").filter(Boolean)[0] || "kioku";
+  const tag = "linux-latest";
+  const ipaName = "Kioku-Linux.ipa";
+
+  // AltStore-format source, rebuilt with each Linux build (ios/tools/altsource.py)
+  const release = `https://github.com/${owner}/${repo}/releases/download/${tag}`;
+  const source = `${release}/apps.json`;
+  document.getElementById("ipa").href = `${release}/${ipaName}`;
+  const add = scheme => `${scheme}://source?url=` + encodeURIComponent(source);
+  // LiveContainer 3.7's notes say livecontainer://sources; its code handles "source"
+  document.getElementById("src-lc").href = add("livecontainer");
+  document.getElementById("src-ss").href = add("sidestore");
+  document.getElementById("src-as").href = add("altstore");
+  document.getElementById("src-url").textContent = source;
+  const copy = document.getElementById("copy");
+  copy.onclick = () => navigator.clipboard.writeText(source).then(() => {
+    copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+  });
+
+  const build = document.getElementById("build");
+  fetch(`https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}`)
+    .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(rel => {
+      const asset = (rel.assets || []).find(a => a.name === ipaName);
+      if (!asset) { build.textContent = "No build published yet."; return; }
+      const when = new Date(asset.updated_at).toLocaleString();
+      const mb = (asset.size / 1e6).toFixed(0);
+      build.textContent = `${when} · ${mb} MB`;
+      const notes = (rel.body || "").split("\n")[0];
+      if (notes) {
+        const dt = document.createElement("dt"); dt.textContent = "From";
+        const dd = document.createElement("dd"); dd.textContent = notes;
+        document.getElementById("info").append(dt, dd);
+      }
+    })
+    .catch(() => { build.textContent = "No build published yet."; });
+</script>
+</body>
+</html>
