@@ -91,8 +91,10 @@ fetch() {  # fetch <url> <directory it unpacks to> [mirror url...]
     # --retry alone skips connection resets and TLS errors, which is what
     # downloads.xiph.org does on CI; then the mirrors
     for url in "$1" "${@:3}"; do
-        # from a file: GNU tar only detects the compression of a file, not of a pipe
-        if curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 -o "$tmp.tar" "$url"; then
+        # from a file: GNU tar only detects the compression of a file, not of a pipe.
+        # An archive, too: code.videolan.org answers scripts with a bot check page
+        if curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 -o "$tmp.tar" "$url" \
+            && tar tf "$tmp.tar" > /dev/null 2>&1; then
             ok=1; break
         fi
         echo "fetching $dir from $url failed" >&2
@@ -161,7 +163,8 @@ fetch "https://github.com/tesseract-ocr/tesseract/archive/refs/tags/$TESSERACT_V
 fetch "https://github.com/espeak-ng/espeak-ng/archive/refs/tags/$ESPEAK_VERSION.tar.gz" espeak-ng-$ESPEAK_VERSION
 fetch "http://kakasi.namazu.org/stable/kakasi-$KAKASI_VERSION.tar.xz" kakasi-$KAKASI_VERSION
 fetch "https://github.com/taku910/mecab/archive/$MECAB_COMMIT.tar.gz" mecab-$MECAB_COMMIT
-fetch "https://code.videolan.org/videolan/x264/-/archive/$X264_COMMIT/x264-$X264_COMMIT.tar.bz2" x264-$X264_COMMIT
+fetch "https://code.videolan.org/videolan/x264/-/archive/$X264_COMMIT/x264-$X264_COMMIT.tar.bz2" x264-$X264_COMMIT \
+    "https://codeload.github.com/mirror/x264/tar.gz/$X264_COMMIT"
 
 # FFmpeg's pipe: protocol: pipe:0/1/2 are the add-on's pipes inside the app
 FILE_C=$SRC/ffmpeg-$FFMPEG_VERSION/libavformat/file.c
