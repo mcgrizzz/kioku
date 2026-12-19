@@ -11,12 +11,14 @@
 <style>
   :root {
     --bg: #f6f5f2; --fg: #1d1c1a; --muted: #6b6862; --card: #ffffff;
-    --line: #e3e0da; --accent: #2557d6; --accent-fg: #ffffff;
+    --line: #e3e0da; --accent: #2557d6;
+    --warning-bg: #fff1f0; --warning-fg: #941b1b; --warning-action: #b91c1c;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #141413; --fg: #edebe6; --muted: #9a968e; --card: #1e1d1b;
-      --line: #2e2c29; --accent: #5b8cff; --accent-fg: #0b0b0a;
+      --line: #2e2c29; --accent: #5b8cff;
+      --warning-bg: #32191b; --warning-fg: #ffb4ad; --warning-action: #c32126;
     }
   }
   * { box-sizing: border-box; }
@@ -33,7 +35,18 @@
     padding: 16px; border-radius: 14px; font-weight: 600; font-size: 18px;
     margin-bottom: 12px;
   }
-  .primary { background: var(--accent); color: var(--accent-fg); }
+  .warning {
+    margin-bottom: 28px; padding: 16px; border-radius: 16px;
+    color: var(--warning-fg); background: var(--warning-bg); border: 2px solid currentColor;
+  }
+  .warning strong { display: flex; gap: 10px; font-size: 20px; line-height: 1.25; }
+  .warning svg { flex: none; }
+  .warning p { margin: 10px 0 16px; font-size: 16px; }
+  .warning .btn {
+    background: var(--warning-action); color: white; margin: 0; border-radius: 10px;
+    font-size: 17px; padding: 14px 10px;
+  }
+  .warning .btn:hover, .warning .btn:focus-visible { text-decoration: underline; }
   .secondary { background: var(--card); color: var(--fg); border: 1px solid var(--line); }
   .card {
     background: var(--card); border: 1px solid var(--line); border-radius: 14px;
@@ -58,11 +71,21 @@
 </head>
 <body>
 <main>
+  <aside class="warning" aria-labelledby="warning-title">
+    <strong id="warning-title">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"
+           fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M12 3 1.5 21h21L12 3Z M12 9v5 M12 17.5v.1"/>
+      </svg>
+      You probably want the regular Kioku download
+    </strong>
+    <p>Only stay here if you want to test the iOS app built on Linux.</p>
+    <a class="btn" href="../">Go to Kioku RWKV downloads <span aria-hidden="true">→</span></a>
+  </aside>
   <h1>Kioku Linux</h1>
-  <p class="sub">Test builds of Kioku RWKV for iOS 17 and later, compiled on Linux.
-    Kioku Linux installs alongside Kioku RWKV and keeps its own data.</p>
+  <p class="sub">Requires iOS 17 or later. Kioku Linux installs alongside Kioku RWKV and keeps its own data.</p>
 
-  <a id="src-lc" class="btn primary" href="livecontainer://source?url=https%3A%2F%2Fgithub.com%2Fmcgrizzz%2Fkioku-rwkv%2Freleases%2Fdownload%2Flinux-latest%2Fapps.json">Add to LiveContainer</a>
+  <a id="src-lc" class="btn secondary" href="livecontainer://source?url=https%3A%2F%2Fgithub.com%2Fmcgrizzz%2Fkioku-rwkv%2Freleases%2Fdownload%2Flinux-latest%2Fapps.json">Add to LiveContainer</a>
   <a id="src-ss" class="btn secondary" href="sidestore://source?url=https%3A%2F%2Fgithub.com%2Fmcgrizzz%2Fkioku-rwkv%2Freleases%2Fdownload%2Flinux-latest%2Fapps.json">Add to SideStore</a>
   <a id="src-as" class="btn secondary" href="altstore://source?url=https%3A%2F%2Fgithub.com%2Fmcgrizzz%2Fkioku-rwkv%2Freleases%2Fdownload%2Flinux-latest%2Fapps.json">Add to AltStore</a>
   <a id="ipa" class="btn secondary" href="https://github.com/mcgrizzz/kioku-rwkv/releases/download/linux-latest/Kioku-Linux.ipa">Download IPA</a>
