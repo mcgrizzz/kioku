@@ -65,6 +65,8 @@ ios | ios-sim)
         PYSLICE=ios-arm64_x86_64-simulator
         VERSION_MIN=-mios-simulator-version-min=17.0
     fi
+    # xcrun: Xcode's, or the Linux stand-in (device builds only)
+    source "$ROOT/ios/tools/toolchain.sh"
     SDK=$(xcrun --sdk $SDKNAME --show-sdk-path)
     CC="$(xcrun --sdk $SDKNAME -f clang)"
     CXX="$(xcrun --sdk $SDKNAME -f clang++)"

@@ -1,0 +1,31 @@
+#!/bin/bash
+# clang for iOS devices on Linux (ios/tools/toolchain.sh): Apple's arm64 iOS
+# target unless the command names one, the SDK in IOS_SDK unless it passes
+# -isysroot, iOS 17 unless it names a version, and ld64.lld for links (it
+# reads the SDK's .tbd stubs; any command that doesn't stop before linking).
+# Also ios-clang++ (a link to this file). Named apart from clang so that host
+# builds started from the iOS scripts (PATH has this folder) keep the host's.
+LLVM_BIN=${LLVM_BIN:-/usr/lib/llvm-21/bin}
+target= sysroot= version= link=1
+for a in "$@"; do
+    case $a in
+    -target | --target=* | -target=* | --target) target=1 ;;
+    -isysroot | -isysroot* | --sysroot | --sysroot=*) sysroot=1 ;;
+    -miphoneos-version-min=* | -mios-version-min=*) version=1 ;;
+    -c | -E | -S | -M | -MM | -fsyntax-only | --version | -dumpversion | -dumpmachine | -print-* | --print-* | -###) link= ;;
+    esac
+done
+: "${IOS_SDK:?IOS_SDK is not set (ios/tools/toolchain.sh)}"
+extra=()
+# with an unversioned -target clang ignores IPHONEOS_DEPLOYMENT_TARGET (iOS 7)
+if [ -z "$target" ] && [ -n "$version" ]; then
+    extra+=(-target arm64-apple-ios)
+elif [ -z "$target" ]; then
+    extra+=(-target "arm64-apple-ios${IPHONEOS_DEPLOYMENT_TARGET:-17.0}")
+fi
+[ -n "$sysroot" ] || extra+=(-isysroot "$IOS_SDK")
+# the ld64 version decides the flags clang passes (-platform_version, ...);
+# on Linux it can't ask the linker
+[ -z "$link" ] || extra+=(--ld-path="$LLVM_BIN/ld64.lld" -mlinker-version=1167)
+name=$(basename "$0")
+exec "$LLVM_BIN/${name#ios-}" "${extra[@]}" "$@"

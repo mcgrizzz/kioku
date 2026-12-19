@@ -10,9 +10,28 @@ INPUTS=$(cat "$0" "$ROOT/../shared/versions.env" "$ROOT/patches/"*.patch | shasu
 if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$INPUTS" ] && [ -f "$ROOT/cmake/pyqt6.cmake" ]; then
     exit 0
 fi
+source "$ROOT/tools/toolchain.sh"
 cd "$ROOT/deps/sdist/pyqt6-$PYQT6_VERSION"
 rm -rf "$ROOT/build/pyqt6-gen"
 mkdir -p "$ROOT/cmake" "$ROOT/build"
+if [ "$(uname)" = Linux ]; then
+    # qmake's iOS mkspec asks /usr/bin/xcode-select and /usr/bin/xcrun for
+    # these unless they are set (the compilers: else clang++ from PATH, the
+    # host's); it finds this file above its build folder
+    cat > "$ROOT/build/.qmake.stash" <<STASH
+QMAKE_XCODE_DEVELOPER_PATH = $(cd "$IOS_SDK/../../../.." && pwd)
+QMAKE_XCODE_VERSION = 26.0
+QMAKE_MAC_SDK.iphoneos.Path = $IOS_SDK
+QMAKE_MAC_SDK.iphoneos.PlatformPath = $(xcrun --show-sdk-platform-path)
+QMAKE_MAC_SDK.iphoneos.SDKVersion = $(xcrun --show-sdk-version)
+QMAKE_MAC_SDK.macx-ios-clang.iphoneos.QMAKE_CC = $(xcrun -f clang)
+QMAKE_MAC_SDK.macx-ios-clang.iphoneos.QMAKE_CXX = $(xcrun -f clang++)
+QMAKE_MAC_SDK.macx-ios-clang.iphoneos.QMAKE_LINK = $(xcrun -f clang++)
+QMAKE_MAC_SDK.macx-ios-clang.iphoneos.QMAKE_LINK_SHLIB = $(xcrun -f clang++)
+QMAKE_MAC_SDK.macx-ios-clang.iphoneos.QMAKE_LINK_C = $(xcrun -f clang)
+QMAKE_MAC_SDK.macx-ios-clang.iphoneos.QMAKE_LINK_C_SHLIB = $(xcrun -f clang)
+STASH
+fi
 "$ROOT/.venv/bin/sip-build" --no-make --confirm-license --no-tools \
     --abi-version "$("$ROOT/../shared/tools/sip_abi.sh" "$ROOT/deps/sdist/pyqt6_sip-$PYQT6_SIP_VERSION")" \
     --no-designer-plugin --no-qml-plugin --no-dbus-python \

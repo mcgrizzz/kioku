@@ -8,6 +8,14 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 source "$ROOT/../shared/versions.env"
 TARGET=${1:-aarch64-apple-ios}
 export IPHONEOS_DEPLOYMENT_TARGET=16.0
+source "$ROOT/tools/toolchain.sh"
+if [ "$(uname)" = Linux ]; then
+    # C and C++ in the crates (ring, zstd, ...) for iOS; build scripts and
+    # proc macros stay with the host's compiler
+    T=${TARGET//-/_}
+    export CC_$T="$(xcrun -f clang)" CXX_$T="$(xcrun -f clang++)" \
+        AR_$T="$(xcrun -f ar)" SDKROOT=$IOS_SDK
+fi
 
 # Anki pins its toolchain (rust-toolchain.toml); orjson needs a newer rustc
 # than that, so it uses nightly.
@@ -38,3 +46,13 @@ cd "$ROOT/deps/sdist/orjson-$ORJSON_VERSION"
 cargo +nightly rustc --lib --release --target "$TARGET" --crate-type staticlib
 cd "$ROOT/deps/sdist/rpds_py-$RPDS_VERSION"
 cargo +stable rustc --lib --release --target "$TARGET" --crate-type staticlib
+
+if [ "$(uname)" = Linux ]; then
+    # each Rust static library carries the standard library's
+    # rust_eh_personality. Apple's ld64 links them as they are; ld64.lld calls
+    # them duplicate symbols. It's the same routine: keep rsbridge's.
+    for lib in "orjson-$ORJSON_VERSION/target/$TARGET/release/liborjson.a" \
+               "rpds_py-$RPDS_VERSION/target/$TARGET/release/librpds.a"; do
+        "$LLVM_BIN/llvm-objcopy" --weaken-symbol=_rust_eh_personality "$ROOT/deps/sdist/$lib"
+    done
+fi

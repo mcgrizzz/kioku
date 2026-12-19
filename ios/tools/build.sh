@@ -7,7 +7,10 @@
 #                                               build/Kioku-<version>-unsigned.ipa
 #                                               for sideloading tools to re-sign
 #   KIOKU_GENERATOR=ninja tools/build.sh        unsigned, built with Ninja
-#                                               instead of Xcode (CMakeLists.txt)
+#                                               instead of Xcode (CMakeLists.txt);
+#                                               the only way on Linux, where
+#                                               tools/toolchain.sh stands in for
+#                                               Xcode (an iPhoneOS SDK in IOS_SDK)
 # Env: KIOKU_VERSION, KIOKU_BUILD (default: Anki's version, 1),
 #      KIOKU_BUNDLE_ID, KIOKU_DISPLAY_NAME (Ninja: the name under the icon),
 #      KIOKU_DEV_BUILD=1 (allow the dev command channel; run_device.sh sets it)
@@ -17,7 +20,11 @@ source "$ROOT/../shared/versions.env"
 VERSION=${KIOKU_VERSION:-$ANKI_PY_VERSION}
 BUILD_NUMBER=${KIOKU_BUILD:-1}
 TEAM=${KIOKU_TEAM:-}
-QT=$ROOT/deps/qt/$QT_VERSION
+source "$ROOT/tools/toolchain.sh"
+if [ "$(uname)" = Linux ] && [ "${KIOKU_GENERATOR:-xcode}" != ninja ]; then
+    echo "on Linux: KIOKU_GENERATOR=ninja (no Xcode)" >&2
+    exit 1
+fi
 
 "$ROOT/tools/fetch_deps.sh"
 "$ROOT/tools/build_qt_plugin.sh"
@@ -40,8 +47,7 @@ if [ "${KIOKU_GENERATOR:-xcode}" = ninja ]; then
     [ -z "$TEAM" ] || { echo "KIOKU_GENERATOR=ninja builds unsigned only" >&2; exit 1; }
     "$ROOT/../shared/tools/cmake_fresh.sh" "$ROOT/build/ninja" "$QT/ios"
     "$QT/ios/bin/qt-cmake" -S "$ROOT" -B "$ROOT/build/ninja" -G Ninja \
-        -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH="$QT/macos" \
-        -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DCMAKE_BUILD_TYPE=Release "${QT_CMAKE_ARGS[@]}" -DCMAKE_OSX_ARCHITECTURES=arm64 \
         -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
         -DKIOKU_VERSION="$VERSION" -DKIOKU_BUILD="$BUILD_NUMBER" \
         -DKIOKU_BUNDLE_ID="${KIOKU_BUNDLE_ID:-io.ankidesk.kioku}" \

@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""plutil on Linux (ios/tools/toolchain.sh): the forms the iOS build uses.
+  plutil -replace|-insert <key> -string|-bool|-integer <value> <file>
+  plutil -remove <key> <file>
+  plutil -convert xml1|binary1 [-o <out>] <file>
+  plutil -extract <key> raw [-o -] <file>
+  plutil -lint <file>
+"""
+
+import plistlib
+import sys
+
+
+def load(path):
+    with open(path, "rb") as f:
+        return plistlib.load(f)
+
+
+def save(path, data, fmt=None):
+    if fmt is None:
+        with open(path, "rb") as f:
+            fmt = plistlib.FMT_BINARY if f.read(6) == b"bplist" else plistlib.FMT_XML
+    with open(path, "wb") as f:
+        plistlib.dump(data, f, fmt=fmt)
+
+
+def main(args):
+    if not args:
+        sys.exit(__doc__)
+    cmd = args[0]
+    if cmd in ("-replace", "-insert"):
+        key, kind, value, path = args[1:5]
+        converters = {
+            "-string": str,
+            "-integer": int,
+            "-float": float,
+            "-bool": lambda v: v.lower() in ("yes", "true", "1"),
+        }
+        if kind not in converters:
+            sys.exit(f"plutil (Linux): unsupported type {kind}")
+        data = load(path)
+        if cmd == "-insert" and key in data:
+            sys.exit(f"plutil: key {key} already exists")
+        data[key] = converters[kind](value)
+        save(path, data)
+    elif cmd == "-remove":
+        key, path = args[1:3]
+        data = load(path)
+        data.pop(key, None)
+        save(path, data)
+    elif cmd == "-convert":
+        fmt = {"xml1": plistlib.FMT_XML, "binary1": plistlib.FMT_BINARY}[args[1]]
+        rest = args[2:]
+        out = None
+        if rest[0] == "-o":
+            out, rest = rest[1], rest[2:]
+        path = rest[0]
+        save(out or path, load(path), fmt)
+    elif cmd == "-extract":
+        key, _raw = args[1:3]
+        path = args[-1]
+        value = load(path)[key]
+        print(value if not isinstance(value, bool) else str(value).lower())
+    elif cmd == "-lint":
+        for path in args[1:]:
+            load(path)
+            print(f"{path}: OK")
+    else:
+        sys.exit(f"plutil (Linux): unsupported command {cmd}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -7,7 +7,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 source "$ROOT/../shared/versions.env"
-QT=$ROOT/deps/qt/$QT_VERSION
+source "$ROOT/tools/toolchain.sh"
 SRC=$ROOT/deps/qtgui-src-$QT_VERSION
 BUILD=$ROOT/build/qtgui
 LIB=$QT/ios/lib/QtGui.framework/QtGui
@@ -32,8 +32,8 @@ done
 mkdir -p "$ROOT/build"
 rm -rf "$BUILD"
 "$QT/ios/bin/qt-cmake" -S "$ROOT/qtgui" -B "$BUILD" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH="$QT/macos" -DQTBASE_SRC="$SRC" \
-    -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DCMAKE_BUILD_TYPE=Release "${QT_CMAKE_ARGS[@]}" -DQTBASE_SRC="$SRC" \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 -DQT_NO_PRIVATE_MODULE_WARNING=ON \
     > "$ROOT/build/qtgui-cmake.log"
 cmake --build "$BUILD" > "$ROOT/build/qtgui-build.log" 2>&1 || {
@@ -44,19 +44,21 @@ cmake --build "$BUILD" > "$ROOT/build/qtgui-build.log" 2>&1 || {
 [ -f "$ORIG" ] || cp "$LIB" "$ORIG"
 WORK=$BUILD/archive
 mkdir -p "$WORK"
-lipo "$ORIG" -thin arm64 -output "$WORK/arm64.a"
-lipo "$ORIG" -thin x86_64 -output "$WORK/x86_64.a"
+# xcrun: Xcode's lipo, ar and ranlib (on Linux: cctools' lipo, LLVM's ar and
+# ranlib, tools/toolchain.sh; GNU ar's archives are no use to ld64)
+xcrun lipo "$ORIG" -thin arm64 -output "$WORK/arm64.a"
+xcrun lipo "$ORIG" -thin x86_64 -output "$WORK/x86_64.a"
 # the archive's members are named after their sources (qrhimetal.mm.o), like
 # the objects CMake builds, so `ar r` replaces them
 OBJECTS=$(find "$BUILD/CMakeFiles/qtgui.dir" -name '*.o')
 for o in $OBJECTS; do
-    ar t "$WORK/arm64.a" | grep -qx "$(basename "$o")" || {
+    xcrun ar t "$WORK/arm64.a" | grep -qx "$(basename "$o")" || {
         echo "$(basename "$o") is not a member of QtGui" >&2
         exit 1
     }
 done
-(cd "$WORK" && cp $OBJECTS . && ar r arm64.a $(for o in $OBJECTS; do basename "$o"; done) \
-    && ranlib arm64.a)
-lipo -create "$WORK/arm64.a" "$WORK/x86_64.a" -output "$LIB"
+(cd "$WORK" && cp $OBJECTS . && xcrun ar r arm64.a $(for o in $OBJECTS; do basename "$o"; done) \
+    && xcrun ranlib arm64.a)
+xcrun lipo -create "$WORK/arm64.a" "$WORK/x86_64.a" -output "$LIB"
 echo "$INPUTS" > "$STAMP"
 echo "Patched $LIB"

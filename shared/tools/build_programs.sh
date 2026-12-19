@@ -39,6 +39,8 @@ ios | ios-sim | macos)
     ios-sim) SDKNAME=iphonesimulator; TRIPLE=arm64-apple-ios17.0-simulator ;;
     macos) SDKNAME=macosx; TRIPLE=arm64-apple-macos13.0 ;;
     esac
+    # xcrun: Xcode's, or the Linux stand-in (device builds only)
+    source "$ROOT/ios/tools/toolchain.sh"
     SDK=$(xcrun --sdk $SDKNAME --show-sdk-path)
     ARCHFLAGS="-target $TRIPLE -isysroot $SDK"
     CC="$(xcrun -f clang) $ARCHFLAGS"
@@ -49,7 +51,8 @@ ios | ios-sim | macos)
     STRIP=$(xcrun -f strip)
     HOST=aarch64-apple-darwin
     CMAKE_TARGET=(-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_SYSROOT="$SDK"
-        -DCMAKE_C_FLAGS="-target $TRIPLE" -DCMAKE_CXX_FLAGS="-target $TRIPLE")
+        -DCMAKE_C_FLAGS="-target $TRIPLE" -DCMAKE_CXX_FLAGS="-target $TRIPLE"
+        ${APPLE_CMAKE_ARGS[@]+"${APPLE_CMAKE_ARGS[@]}"})
     if [ "$TARGET" = macos ]; then
         CMAKE_TARGET+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)
     else

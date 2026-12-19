@@ -32,6 +32,10 @@ target_compile_definitions(qtgui PRIVATE
     QT_USE_NODISCARD_FILE_OPEN QT_USE_QSTRINGBUILDER
     _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST)
 target_compile_options(qtgui PRIVATE
-    -fno-exceptions -fstack-protector-strong -fno-objc-msgsend-selector-stubs
+    -fno-exceptions -fstack-protector-strong
     -ftrivial-auto-var-init=pattern -fapplication-extension)
+# Apple's clang only (LLVM's, on Linux: tools/toolchain.sh, makes no selector stubs)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+    target_compile_options(qtgui PRIVATE -fno-objc-msgsend-selector-stubs)
+endif()
 target_link_libraries(qtgui PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::GuiPrivate)

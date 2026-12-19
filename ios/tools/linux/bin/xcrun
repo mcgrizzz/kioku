@@ -1,0 +1,68 @@
+#!/bin/bash
+# xcrun on Linux (ios/tools/toolchain.sh): what Kioku's scripts and the
+# libraries' build systems ask of it, for the iPhoneOS SDK in IOS_SDK.
+#   xcrun [--sdk iphoneos] --show-sdk-path|--show-sdk-version|--show-sdk-platform-path
+#   xcrun [--sdk iphoneos] -f|--find <tool>
+#   xcrun [--sdk iphoneos] <tool> [args...]
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+: "${IOS_SDK:?IOS_SDK is not set (ios/tools/toolchain.sh)}"
+CCTOOLS=${CCTOOLS:-/opt/cctools/bin}
+LLVM_BIN=${LLVM_BIN:-/usr/lib/llvm-21/bin}
+sdk=iphoneos find= show=
+while [ $# -gt 0 ]; do
+    case $1 in
+    --sdk | -sdk) sdk=$2; shift 2 ;;
+    --sdk=*) sdk=${1#*=}; shift ;;
+    -f | --find | -find) find=$2; shift 2 ;;
+    --show-sdk-path | --show-sdk-version | --show-sdk-platform-path | --show-sdk-build-version) show=$1; shift ;;
+    -v | --verbose | -l | --log | -n | --no-cache | -k | --kill-cache | -r | --run) shift ;;
+    --) shift; break ;;
+    -*) echo "xcrun (Linux): unsupported option $1" >&2; exit 64 ;;
+    *) break ;;
+    esac
+done
+case $sdk in
+iphoneos | iphoneos[0-9]* | "$IOS_SDK") ;;
+*) echo "xcrun (Linux): only the iphoneos SDK is installed, not $sdk" >&2; exit 1 ;;
+esac
+
+sdk_setting() {
+    python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' \
+        "$IOS_SDK/SDKSettings.json" "$1"
+}
+case $show in
+--show-sdk-path) echo "$IOS_SDK"; exit 0 ;;
+--show-sdk-version) sdk_setting Version; exit 0 ;;
+--show-sdk-platform-path) (cd "$IOS_SDK/../../.." && pwd); exit 0 ;;
+--show-sdk-build-version) sdk_setting ProductBuildVersion 2>/dev/null || sdk_setting Version; exit 0 ;;
+esac
+
+tool_path() {
+    case $1 in
+    clang | cc | gcc) echo "$HERE/ios-clang" ;;
+    clang++ | c++ | g++) echo "$HERE/ios-clang++" ;;
+    # LLVM's ar reads response files (@file, MuPDF) and writes the Darwin
+    # format with its symbol index for Mach-O members, as Apple's does
+    ar | ranlib) echo "$LLVM_BIN/llvm-$1" ;;
+    ld | libtool | lipo | strip | nm | otool | install_name_tool | size | strings \
+        | codesign_allocate | nmedit | segedit | vtool | bitcode_strip)
+        echo "$CCTOOLS/arm64-apple-darwin-$1" ;;
+    as) echo "$HERE/ios-clang" ;;
+    dsymutil | llvm-*) echo "$LLVM_BIN/$1" ;;
+    plutil) echo "$HERE/plutil" ;;
+    *) command -v "$1" || { echo "xcrun (Linux): no $1" >&2; return 1; } ;;
+    esac
+}
+if [ -n "$find" ]; then
+    tool_path "$find"
+    exit
+fi
+[ $# -gt 0 ] || { echo "usage: xcrun [--sdk iphoneos] <tool> [args]" >&2; exit 64; }
+tool=$(tool_path "$1")
+name=$1
+shift
+export SDKROOT=${SDKROOT:-$IOS_SDK}
+# ld64 looks for frameworks in the machine's /System/Library otherwise
+[ "$name" = ld ] && set -- -syslibroot "$IOS_SDK" "$@"
+exec "$tool" "$@"

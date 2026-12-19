@@ -51,8 +51,9 @@ install_so() {
     plutil -replace CFBundleIdentifier -string \
         "${PRODUCT_BUNDLE_IDENTIFIER:-io.ankidesk.kioku}.$(echo "$modname" | tr _ -)" "$APP/$fw/Info.plist"
     mv "$full" "$APP/$fw/$modname"
-    # local symbols only (exported ones, PyInit_*, stay)
-    strip -x "$APP/$fw/$modname" 2>/dev/null || true
+    # local symbols only (exported ones, PyInit_*, stay); Apple's strip (xcrun:
+    # also on Linux, tools/toolchain.sh)
+    xcrun strip -x "$APP/$fw/$modname" 2>/dev/null || true
     echo "$fw/$modname" > "${full%.so}.fwork"
     echo "${rel%.so}.fwork" > "$APP/$fw/$modname.origin"
     # privacy manifest: one shipped next to the module (as CPython's own
@@ -88,8 +89,8 @@ done
 # build/symbols/ for atos and devcmd's ctypes look-ups of Qt statics
 EXE="$APP/$EXECUTABLE_NAME"
 # (grep -c reads all of nm's output: with -q, pipefail sees nm's SIGPIPE)
-if [ -f "$EXE" ] && [ "$(nm "$EXE" 2>/dev/null | grep -c ' t ')" -gt 0 ]; then
+if [ -f "$EXE" ] && [ "$(xcrun nm "$EXE" 2>/dev/null | grep -c ' t ')" -gt 0 ]; then
     mkdir -p "$ROOT/build/symbols"
     cp "$EXE" "$ROOT/build/symbols/$EXECUTABLE_NAME-$PLATFORM_NAME"
-    strip -x "$EXE"
+    xcrun strip -x "$EXE"
 fi

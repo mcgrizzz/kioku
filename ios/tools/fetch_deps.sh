@@ -1,7 +1,8 @@
 #!/bin/bash
 # Download everything the iOS build needs into ios/deps (skipping what is
 # already there) and set up the host Python venv with sip.
-#   deps/qt/<ver>/{ios,macos}   Qt for iOS and the macOS host tools it needs
+#   deps/qt/<ver>/{ios,macos}   Qt for iOS and the host tools it needs
+#                               (gcc_64 instead of macos on Linux)
 #   deps/python-ios             BeeWare's Python.xcframework
 #   deps/anki                   Anki source (for the Rust core, rsbridge)
 #   deps/sdist/*                PyQt6, PyQt6-sip, orjson, rpds-py, markupsafe
@@ -19,18 +20,27 @@ if [ ! -x "$ROOT/.venv/bin/sip-build" ] || [ "$venv_python" != "$PYTHON_VERSION"
         "sip==$SIP_VERSION" "pyqt-builder==$PYQT_BUILDER_VERSION"
 fi
 
-QT=$DEPS/qt/$QT_VERSION
+source "$ROOT/tools/toolchain.sh"
+if [ ! -d "$QT_HOST/bin" ]; then
+    if [ "$(uname)" = Darwin ]; then
+        uvx --from aqtinstall aqt install-qt mac desktop "$QT_VERSION" clang_64 \
+            --archives qtbase qtsvg -O qt -b "$QT_MIRROR"
+    else
+        # icu: the host tools link Qt's own ICU
+        uvx --from aqtinstall aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 \
+            --archives qtbase qtsvg icu -O qt -b "$QT_MIRROR"
+    fi
+fi
 if [ ! -d "$QT/ios/lib/QtSvg.framework" ]; then
-    uvx --from aqtinstall aqt install-qt mac desktop "$QT_VERSION" clang_64 \
-        --archives qtbase qtsvg -O qt -b "$QT_MIRROR"
     uvx --from aqtinstall aqt install-qt mac ios "$QT_VERSION" ios \
         --archives qtbase qtsvg -O qt -b "$QT_MIRROR"
 fi
-# point the iOS qmake wrappers at the macOS host Qt (again if deps/ moved)
+# point the iOS qmake wrappers at the host Qt (again if deps/ moved; perl -i
+# works the same with macOS's and GNU's sed differences)
 for tool in qmake qmake6 qtpaths qtpaths6; do
-    sed -i '' -E "s|^[^ ]*/bin/(qmake6\|qtpaths6) |$QT/macos/bin/\\1 |" "$QT/ios/bin/$tool"
+    perl -pi -e "s#^[^ ]*/bin/(qmake6|qtpaths6) #$QT_HOST/bin/\$1 #" "$QT/ios/bin/$tool"
 done
-sed -i '' 's|^HostPrefix=.*|HostPrefix=../../macos|; s|^HostData=.*|HostData=.|' \
+perl -pi -e "s#^HostPrefix=.*#HostPrefix=../../$(basename "$QT_HOST")#; s#^HostData=.*#HostData=.#" \
     "$QT/ios/bin/target_qt.conf"
 
 # Anki's Python (PYTHON_FULL_VERSION); again when versions.env moves
@@ -62,10 +72,14 @@ sdist markupsafe "$MARKUPSAFE_VERSION" "markupsafe-$MARKUPSAFE_VERSION"
 
 # orjson raised its JSONDecodeError by writing into an unchecked
 # PyUnicode_New result: a document too big to copy crashed the app
-PATCH=$ROOT/../shared/patches/orjson-loads-error-doc.patch
-if ! patch -R -s -f --dry-run -d "sdist/orjson-$ORJSON_VERSION" -p1 < "$PATCH" > /dev/null; then
-    patch -s -d "sdist/orjson-$ORJSON_VERSION" -p1 < "$PATCH"
-fi
+# (loads-error-doc). Its build script chose features by the build machine's
+# architecture: x86-64 AVX-512 code for an iPhone when built on Linux
+# (build-target).
+for PATCH in "$ROOT"/../shared/patches/orjson-{loads-error-doc,build-target}.patch; do
+    if ! patch -R -s -f --dry-run -d "sdist/orjson-$ORJSON_VERSION" -p1 < "$PATCH" > /dev/null; then
+        patch -s -d "sdist/orjson-$ORJSON_VERSION" -p1 < "$PATCH"
+    fi
+done
 
 # PyQt6 declares QProcessEnvironment operators outside the PyQt_Process guard,
 # which fails once the feature is disabled (iOS has no QProcess)
